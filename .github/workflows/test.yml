@@ -1,0 +1,19 @@
+name: 测试与形式化验证
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: 安装核心渲染与音频依赖
+        run: python3 -m pip install av opencv-python-headless pillow numpy
+      - name: 28 条历史与新发现 Bug 属性测试（PBT）与功能等价测试
+        run: python3 -m unittest discover -s tests -v
+      - name: 13 条隐含不变量形式化机器验证
+        run: python3 formal/verify_invariants.py
+      - name: 示例分镜静态 lint 无错检查
+        run: |
+          python3 -m ev lint assets/examples/hello.json --vertical
+          python3 -m ev lint assets/examples/yiwu-jiang-yiwu.json --vertical
