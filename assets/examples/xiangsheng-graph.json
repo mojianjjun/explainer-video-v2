@@ -1,0 +1,25 @@
+{
+  "title": "一物降一物",
+  "kicker": "黄帝内经 · 素问",
+  "series": "一物降一物",
+  "headline": "c_hook",
+  "map": "c_map",
+  "takeaway": "c_close",
+  "source": "《素问·阴阳应象大论》",
+  "medical": true,
+  "order": ["e_jin_mu", "e_shui_huo", "e_tu_shui"],
+  "nodes": [
+    { "id": "n_mu",   "label": "怒", "sub": "肝·木" },
+    { "id": "n_huo",  "label": "喜", "sub": "心·火" },
+    { "id": "n_tu",   "label": "思", "sub": "脾·土" },
+    { "id": "n_jin",  "label": "悲", "sub": "肺·金" },
+    { "id": "n_shui", "label": "恐", "sub": "肾·水" }
+  ],
+  "edges": [
+    { "id": "e_mu_tu",   "from": "n_mu",   "to": "n_tu",   "type": "restrains" },
+    { "id": "e_tu_shui", "from": "n_tu",   "to": "n_shui", "type": "restrains", "claim": "c_sishengkong", "note": "土克水" },
+    { "id": "e_shui_huo","from": "n_shui", "to": "n_huo",  "type": "restrains", "claim": "c_kongshengxi", "note": "水克火" },
+    { "id": "e_huo_jin", "from": "n_huo",  "to": "n_jin",  "type": "restrains" },
+    { "id": "e_jin_mu",  "from": "n_jin",  "to": "n_mu",   "type": "restrains", "claim": "c_beishengnu", "note": "金克木" }
+  ]
+}

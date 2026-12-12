@@ -1,0 +1,150 @@
+{
+  "title": "一物降一物",
+  "kicker": "黄帝内经 · 素问",
+  "cta": "关注我，每天一则《黄帝内经》",
+  "voices": { "quote": { "voice": "zh-CN-YunjianNeural", "rate": "-8%" }, "hook": { "rate": "+6%" } },
+  "publish": { "tags": ["#黄帝内经", "#中医养生", "#情志"], "note": "怒喜思悲恐，一物降一物；过则伤，用对了就能平。" },
+  "width": 640,
+  "height": 640,
+  "nodes": [
+    { "id": "huo", "x": 320,   "y": 131,   "label": "喜", "aliases": ["高兴", "得意"], "sub": "心·火", "color": "#B5382A", "icon": "sun" },
+    { "id": "tu",  "x": 516.8, "y": 274,   "label": "思", "aliases": ["思虑", "想"], "sub": "脾·土", "color": "#B07D2A", "icon": "brain" },
+    { "id": "jin", "x": 441.7, "y": 505.5, "label": "悲", "aliases": ["悲伤", "难过", "伤心"], "sub": "肺·金", "color": "#6E7B8B", "icon": "cloud-rain" },
+    { "id": "shui","x": 198.3, "y": 505.5, "label": "恐", "aliases": ["害怕", "恐惧"], "sub": "肾·水", "color": "#2F4858", "icon": "alert-triangle" },
+    { "id": "mu",  "x": 123.2, "y": 274,   "label": "怒", "aliases": ["愤怒", "生气", "发火"], "sub": "肝·木", "color": "#3B6E4F", "icon": "flame" }
+  ],
+  "edges": [
+    { "id": "k_mu_tu",   "from": "mu",   "to": "tu",   "kind": "thin", "label": "克" },
+    { "id": "k_tu_shui",  "from": "tu",   "to": "shui", "kind": "thin", "curve": 60, "label": "克" },
+    { "id": "k_shui_huo", "from": "shui", "to": "huo",  "kind": "thin", "label": "克" },
+    { "id": "k_huo_jin",  "from": "huo",  "to": "jin",  "kind": "thin", "label": "克" },
+    { "id": "k_jin_mu",   "from": "jin",  "to": "mu",   "kind": "thin", "curve": -60, "label": "克" }
+  ],
+  "scenes": [
+    {
+      "kicker": "",
+      "title": "生气了，看部悲剧就好了",
+      "rate": "+6%",
+      "ghost": true,
+      "say": [
+        "生气的时候越想越气，对吧",
+        "两千年前就有个反常识的解法"
+      ],
+      "panel": [
+        { "t": "term", "text": "一物降一物", "b": 1 },
+        { "t": "note", "text": "《素问·阴阳应象大论》", "b": 2 }
+      ]
+    },
+    {
+      "kind": "custom",
+      "kicker": "《黄帝内经》原文",
+      "title": "怒伤肝，悲胜怒",
+      "say": [
+        { "text": "《素问》说：怒伤肝，悲胜怒", "voice": "quote" },
+        "怒会伤肝，但悲能克制怒"
+      ],
+      "html": "<style>.jw{display:flex;flex-direction:row-reverse;justify-content:center;align-items:center;gap:40px;height:100%;position:relative}.jw p{writing-mode:vertical-rl;margin:0;font:700 84px/1.2 var(--serif);letter-spacing:.14em;color:var(--ink)}.jw .seal{position:absolute;right:28px;bottom:36px;writing-mode:vertical-rl;font:700 20px/1 var(--serif);letter-spacing:.25em;color:var(--accent);border:2px solid var(--accent);border-radius:4px;padding:10px 7px;background:var(--paper)}</style><div class=\"jw\"><p class=\"pb p1\">怒伤肝</p><p class=\"pb p2\">悲胜怒</p><span class=\"seal pb p1\">素问</span></div>",
+      "panel": [
+        { "t": "lead", "text": "怒伤肝" },
+        { "t": "rel", "text": "悲胜怒", "b": 2 },
+        { "t": "note", "text": "《素问·阴阳应象大论》" }
+      ]
+    },
+    {
+      "kind": "diagram",
+      "kicker": "先认位置",
+      "title": "五种情绪，各归一个脏",
+      "say": [
+        { "text": "肝主怒，心主喜，脾主思", "kw": ["怒", "喜", "思"] },
+        { "text": "肺主悲，肾主恐", "kw": ["悲", "恐"] },
+        "情绪过了头，就伤对应的脏"
+      ],
+      "d": {
+        "base": "dim",
+        "skeleton": true,
+        "stagger": 0.2,
+        "highlight": [
+          { "nodes": ["mu", "huo", "tu"], "b": 1 },
+          { "nodes": ["jin", "shui"], "b": 2 }
+        ]
+      },
+      "panel": [
+        { "t": "lead", "text": "怒伤肝　喜伤心　思伤脾\n悲伤肺　恐伤肾" },
+        { "t": "note", "text": "五种情绪，各对一个脏", "b": 3 }
+      ]
+    },
+    {
+      "kind": "diagram",
+      "kicker": "一物降一物 · 其一",
+      "title": "生气了：想点伤心事",
+      "say": [
+        "所以@生气 的时候，想一件@难过 的事",
+        "悲一起来，怒就泄了"
+      ],
+      "d": {
+        "base": "dim",
+        "focus": ["jin", "mu"],
+        "highlight": [ { "nodes": ["jin"], "edges": ["k_jin_mu"], "b": 1 } ],
+        "fill": [ { "nodes": ["mu"], "b": 2 } ]
+      },
+      "panel": [
+        { "t": "term", "text": "悲胜怒" },
+        { "t": "rel", "text": "悲（肺·金）→ 怒（肝·木）\n金克木" },
+        { "t": "note", "text": "今天就能做：生气时看部悲剧", "b": 2 }
+      ]
+    },
+    {
+      "kind": "diagram",
+      "kicker": "一物降一物 · 其二",
+      "title": "高兴过头：吓一跳",
+      "say": [
+        "@喜 得失控呢？@恐 能胜喜",
+        "范进中举发了疯，最怕的人一叫就醒"
+      ],
+      "d": {
+        "base": "dim",
+        "focus": ["shui", "huo"],
+        "highlight": [ { "nodes": ["shui"], "edges": ["k_shui_huo"], "b": 1 } ],
+        "fill": [ { "nodes": ["huo"], "b": 2 } ]
+      },
+      "panel": [
+        { "t": "term", "text": "恐胜喜" },
+        { "t": "rel", "text": "恐（肾·水）→ 喜（心·火）\n水克火" },
+        { "t": "note", "text": "范进的故事出自《儒林外史》", "b": 2 }
+      ]
+    },
+    {
+      "kind": "diagram",
+      "kicker": "一物降一物 · 其三",
+      "title": "害怕的时候：动脑子",
+      "say": [
+        "@恐 上头的时候，@思 能克制它",
+        "把事情想清楚，怕就少了"
+      ],
+      "d": {
+        "base": "dim",
+        "focus": ["tu", "shui"],
+        "highlight": [ { "nodes": ["tu"], "edges": ["k_tu_shui"], "b": 1 } ],
+        "fill": [ { "nodes": ["shui"], "b": 2 } ]
+      },
+      "panel": [
+        { "t": "term", "text": "思胜恐" },
+        { "t": "rel", "text": "思（脾·土）→ 恐（肾·水）\n土克水" },
+        { "t": "note", "text": "今天就能做：怕什么就把它写下来", "b": 2 }
+      ]
+    },
+    {
+      "title": "五种情绪，一物降一物",
+      "ghost": true,
+      "say": [
+        "怒喜思悲恐，互相制约，一物降一物",
+        "过则伤，用对了就能平"
+      ],
+      "hold": 1.4,
+      "panel": [
+        { "t": "lead", "text": "过则伤，胜则平", "b": 1 },
+        { "t": "note", "text": "《素问·阴阳应象大论》\n中医理论讲解，不构成医疗建议", "b": 2 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "title": "三句话讲清一件事",
+  "kicker": "explainer-video · 最小示例",
+  "nodes": [
+    { "id": "a", "x": 320, "y": 131, "label": "写", "sub": "一句话一拍" },
+    { "id": "b", "x": 499.7, "y": 412, "label": "渲", "sub": "浏览器逐帧" },
+    { "id": "c", "x": 140.3, "y": 412, "label": "查", "sub": "三道闸门" }
+  ],
+  "edges": [
+    { "id": "ab", "from": "a", "to": "b", "kind": "solid", "flow": true },
+    { "id": "bc", "from": "b", "to": "c", "kind": "solid", "flow": true }
+  ],
+  "scenes": [
+    {
+      "kicker": "",
+      "title": "三句话，讲清楚一件事",
+      "ghost": true,
+      "say": ["一条讲解视频，一个镜头都不用拍", "写好三句解说，剩下的交给脚本"],
+      "panel": [ { "t": "term", "text": "讲解视频", "b": 1 } ]
+    },
+    {
+      "kind": "diagram",
+      "kicker": "怎么运作",
+      "title": "写、渲、查，三步",
+      "say": [
+        { "text": "先写分镜，一句话配一个画面变化", "kw": ["分镜"] },
+        "再@渲 一遍：浏览器按虚拟时钟逐帧截图",
+        "@查 成片：三道闸门把住结构、死帧和读音"
+      ],
+      "d": {
+        "base": "ink",
+        "skeleton": true,
+        "stagger": 0.25,
+        "highlight": [ { "nodes": ["a"], "b": 1 }, { "nodes": ["b"], "edges": ["ab"], "b": 2 }, { "nodes": ["c"], "edges": ["bc"], "b": 3 } ]
+      },
+      "panel": [ { "t": "lead", "text": "写分镜　渲画面　查成片", "b": 1 } ]
+    },
+    {
+      "title": "这就是全部",
+      "ghost": true,
+      "say": ["改了句子才要重配音，其余直接重渲", "几分钟就能出一条"],
+      "hold": 1.2,
+      "panel": [ { "t": "lead", "text": "改一句，只重配一句", "b": 1 }, { "t": "note", "text": "explainer-video", "b": 2 } ]
+    }
+  ]
+}
