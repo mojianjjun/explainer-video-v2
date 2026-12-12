@@ -364,6 +364,14 @@ class BugProperties(unittest.TestCase):
             self.assertEqual(e["vol"], 1); self.assertIn("下册独有内容", e["body"]); self.assertNotIn("上册独有内容", e["body"])
         # 上册最后一节必须涵盖到上册末页，不能被截断为 1 页
         self.assertEqual(eps[n1 - 1]["pages"], [n1, n1 + 2])
+        # 连续编页多卷（如上册 1..n1、下册 n1+1..n1+n2）同样必须正确跨卷定位零丢集
+        toc_c = ([{"level": 2, "title": f"上{i}", "page": i} for i in range(1, n1 + 1)]
+                 + [{"level": 2, "title": f"下{i}", "page": n1 + i} for i in range(1, n2 + 1)])
+        v1c = {i: "上" * 450 for i in range(1, n1 + 1)}
+        v2c = {n1 + i: "下" * 450 for i in range(1, n2 + 1)}
+        eps_c, drop_c = split_book_volumes(toc_c, [v1c, v2c], min_chars=100)
+        self.assertEqual(drop_c, []); self.assertEqual(len(eps_c), n1 + n2)
+        self.assertTrue(all(e["vol"] == 0 for e in eps_c[:n1]) and all(e["vol"] == 1 for e in eps_c[n1:]))
 
     # NEW-BUG-27: 场景级节点参与 resolve + 一致性检查；bool 伪装 int 被拒绝；WCAG 代数性质
     @forall(tuples(hex_colors(), hex_colors()), examples=150)

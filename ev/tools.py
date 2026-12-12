@@ -76,6 +76,8 @@ def split_book_volumes(toc: list[dict], vol_pages: list[dict[int, str]], min_cha
     for t in toc:
         if "vol" in t: vol = int(t["vol"])
         elif t["page"] < prev and vol + 1 < len(vol_pages): vol += 1
+        elif vol < len(vol_pages) and not vol_pages[vol].get(t["page"]):
+            vol = next((nv for nv in range(vol + 1, len(vol_pages)) if vol_pages[nv].get(t["page"])), vol)
         prev = t["page"]; part = t["title"] if t["level"] == 1 else part
         if t["level"] == deep or single: eps.append({"title": t["title"], "part": part if t["level"] == deep else "", "page": t["page"], "vol": vol})
     eps, out, dropped = (eps[:max_episodes] if max_episodes else eps), [], []
