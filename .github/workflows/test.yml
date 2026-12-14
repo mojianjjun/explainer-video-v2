@@ -7,9 +7,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - name: 安装核心渲染与音频依赖
-        run: python3 -m pip install av opencv-python-headless pillow numpy
-      - name: 28 条历史与新发现 Bug 属性测试（PBT）与功能等价测试
+      - name: 安装思源黑体与思源宋体（渲染测试用的中文字体）
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: 安装核心渲染、音频与剪映草稿依赖
+        run: python3 -m pip install av opencv-python-headless pillow numpy pyJianYingDraft
+      - name: 属性测试、功能等价与内容升级回归（金帧对照仅在装有参考字体的机器上运行，此处自动跳过）
         run: python3 -m unittest discover -s tests -v
       - name: 13 条隐含不变量形式化机器验证
         run: python3 formal/verify_invariants.py

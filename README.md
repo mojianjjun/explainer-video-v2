@@ -1,6 +1,6 @@
 # explainer-video (v2)
 
-[![测试与形式化验证](https://github.com/mojianjjun/explainer-video/actions/workflows/test.yml/badge.svg)](https://github.com/mojianjjun/explainer-video/actions/workflows/test.yml)
+[![测试与形式化验证](https://github.com/mojianjjun/explainer-video-v2/actions/workflows/test.yml/badge.svg)](https://github.com/mojianjjun/explainer-video-v2/actions/workflows/test.yml)
 
 **把一份分镜 JSON（或一段纯解说词）变成配音、带字幕、有动画的 16:9 与 9:16 讲解视频——纯原生确定性渲染引擎：极速档比原版浏览器截图快约 100 倍，默认质感档以约 50–65 倍的速度交付 15fps 抗锯齿动画、44.1kHz 立体声高保真音轨与 1080p 封面/图文卡；生产代码删减一半，并附带 28 条历史/新发现 Bug 的属性测试（PBT）、16 张金帧对照与 13 条隐含不变量的形式化证明。**
 
