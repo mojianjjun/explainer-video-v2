@@ -462,6 +462,31 @@ class BugProperties(unittest.TestCase):
         self.assertEqual(out.shape[0], 2)
         self.assertLessEqual(true_peak_db(out), -1.0, "混音 4x 真峰必须严格 <= -1.0 dBTP")
 
+    # OPT-5: 动效回归（像素级）：标题滑入不得出现亮度接缝或切字；带副标节点的向下出边（含斜向）不得穿过副标
+    def test_opt05_slide_in_seamless_and_edges_clear_sub_labels(self):
+        import av
+        nodes = [{"id": "a", "x": 300, "y": 210, "label": "阳", "sub": "君主与臣使"}, {"id": "b", "x": 345, "y": 470, "label": "气", "sub": "生命动力"}]
+        edges = [{"id": "e", "from": "a", "to": "b", "kind": "solid", "flow": True, "label": "行"}]
+        st = {"title": "t", "nodes": nodes, "edges": edges, "scenes": [{"kind": "diagram", "title": "五十就显衰，其实偏离了大道", "say": ["第一句测试的话"]},
+               {"kind": "diagram", "title": "拆开大道，看清五层联系", "say": ["第二句测试的话"], "d": {"base": "dim", "highlight": [{"nodes": ["a"], "edges": ["e"], "b": 1}]}}]}
+        cues, total = compile_timeline(st)
+        with tempfile.TemporaryDirectory() as td:
+            mp4 = pathlib.Path(td) / "v.mp4"
+            DeckRenderer(st, False, False, False, "", None, scale=1.5).render_video(mp4, cues, total, 30, False, None, False, workers=1)
+            with av.open(str(mp4), mode="r") as c:
+                gray = np.stack([f.to_ndarray(format="gray").astype(int) for f in c.decode(video=0)])
+        # (1) 接缝：标题右侧的纯纸色列（x=1680..1760，位于滑入带内且无文字），任意相邻两行亮度差不得超过 6 级（修复前白条 +17 级）
+        self.assertLessEqual(int(np.abs(np.diff(gray[:, :, 1680:1760], axis=1)).max()), 6, "滑入露出条与纸色不一致，出现亮条")
+        # (2) 切字：前 6 个滑入帧（位移由 18px 递减到 0）的标题墨迹行数，必须与随后的静止帧一致（修复前首帧少 18 行）
+        ink = (gray[:, 40:400, 96:1660] < 128).any(axis=2).sum(axis=1)
+        self.assertGreater(len(gray), 20)
+        self.assertLessEqual(int(np.abs(ink[:6] - np.median(ink[8:20])).max()), 1, f"标题滑入过程中字形被切：滑入帧墨迹行 {ink[:6].tolist()} vs 静止 {int(np.median(ink[8:20]))}")
+        # (3) 副标避让：竖直与斜向向下出边，起点必须落在副标文字矩形（|x|<=67, R+10..R+28）下方 6 个单位以外，或横向完全让开
+        for tx, ty in ((300, 470), (330, 470), (360, 470), (400, 460), (470, 440)):
+            g = geom_edge({"x": 300, "y": 200, "sub": "君主与臣使"}, {"x": tx, "y": ty}, R=48.0)
+            ox, oy = g["s"][0] - 300, g["s"][1] - 200
+            self.assertTrue(oy >= 82 or abs(ox) >= 67, f"边起点 ({ox:.0f},{oy:.1f}) 穿过节点副标文字")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
