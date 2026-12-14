@@ -359,6 +359,8 @@ class DeckRenderer:
 
     def render_video(self, out_path: pathlib.Path, cues: list[dict], total_dur: float, fps: int = 30, captions: bool = True, audio_blob=None, cfr: bool = False, sheet_path: pathlib.Path | None = None, sheet_n: int = 9, sheet_cols: int = 3, stills_dir: pathlib.Path | None = None, cover_path: pathlib.Path | None = None, workers: int = 6, carousel_dir: pathlib.Path | None = None, watermark: str = "", fast: bool = False) -> tuple[dict, list[str]]:
         """双档引擎：默认质感档（15fps 连续边生长/节点落定/标题右栏滑入 + 5fps 光晕）；fast=True 为 100x+ 极速档。"""
+        try: open(out_path, "ab").close()
+        except PermissionError: raise PermissionError(f"无法写入成片 {out_path}：文件正被其他程序占用（例如在播放器里打开着），关闭后重试") from None
         n_total, tw_s, th_s = max(1, int(math.ceil(total_dur * fps))), *((360, 640) if self.vertical else (640, 360))
         prev_n, prev_e, new_n, new_e, uniq_st, last_b = {}, {}, {}, {}, {}, {i: self._sc_last(i)[0] for i in range(len(self.story["scenes"]))}
         for ci, c in enumerate(cues):

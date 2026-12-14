@@ -85,6 +85,5 @@ def main(argv: list[str] | None = None) -> int:
         dump_json(pathlib.Path(a.outdir or (root if is_s else root / "out"), "batch-report.json"), rows); return 1 if any(r.get("ok") is False for r in rows) else 0
     if a.cmd == "tts": tts_run(_rd_lines(a.lines) if a.lines else [], a.clips or "clips", a.voice, a.rate, load_json(a.pronounce) if a.pronounce else {}, load_json(a.voices) if a.voices else {}, audition=a.audition, out_dir=a.out); return 0
     if a.cmd == "srt": write_srt(load_json(a.cues), a.out, [t for _, t in _rd_lines(a.lines)] if a.lines else None); return 0
-    if a.cmd in ("publish", "snapshot"): {"publish": lambda: write_publish(load_json(a.story), a.out), "snapshot": lambda: take_snapshot(a.story, a.hist)}[a.cmd](); return 0
-    if a.cmd == "jianying": export_jianying(a.raw, load_json(a.cues), a.clips, a.name, a.bgm, a.drafts, a.music_db); return 0
+    if a.cmd in ("publish", "snapshot", "jianying"): {"publish": lambda: write_publish(load_json(a.story), a.out), "snapshot": lambda: take_snapshot(a.story, a.hist), "jianying": lambda: export_jianying(a.raw, load_json(a.cues), a.clips, a.name, a.bgm, a.drafts, a.music_db)}[a.cmd](); return 0
     return 0
