@@ -243,8 +243,7 @@ class BugProperties(unittest.TestCase):
         out, _ = mix_audio(vo, [{"t": 0.0, "scene": 0, "beat": 0}], 3.0, no_music=True, no_sfx=True, sr=SR)
         l_out, tp_out = measure_lufs(out, sr=SR)
         self.assertLessEqual(tp_out, -1.45, "真峰必须严格不破 -1.5 dBTP 上限")
-        if tp_out < -2.0:
-            self.assertLess(abs(l_out - (-14.0)), 0.6)
+        self.assertLess(abs(l_out - (-15.5)), 0.7, f"整片响度须落在 -15.5 LUFS 目标附近，实测 {l_out:.2f}")
 
     # BUG-17 (selftest/build.py): 任意畸形 JSON 字典输入 lint 绝不抛未捕获异常
     @forall(Strategy(_rand_malformed), examples=200)
@@ -412,6 +411,56 @@ class BugProperties(unittest.TestCase):
             p.parent.mkdir(parents=True)
             imwrite_utf8(p, np.full((32, 32, 3), 200, dtype=np.uint8))
             self.assertTrue(p.exists() and p.stat().st_size > 0)
+
+    # OPT-1: 真 W3C SVG 椭圆弧使 moon/leaf/brain 等弧线图标光滑饱满（>15 点）且 67 图标全覆盖
+    def test_opt01_svg_arc_icons_geometry_and_icon_lint(self):
+        from ev.render import _load_icons
+        icons = _load_icons()
+        self.assertEqual(len(icons), 67)
+        for nm in ("moon", "leaf", "brain", "cloud-rain", "droplet", "heart"):
+            tot_pts = sum(len(p) for p in icons[nm])
+            self.assertGreaterEqual(tot_pts, 18, f"弧线图标 {nm} 采样点数过少 ({tot_pts})")
+        # 未知 icon 名必须被 lint 拦成 ERROR
+        st_bad = {"title": "t", "nodes": [{"id": "a", "x": 100, "y": 100, "label": "道", "icon": "nonexistent-icon-xyz"}],
+                  "scenes": [{"kind": "diagram", "title": "甲", "say": ["十个字的正常测试句啊"]}]}
+        self.assertTrue(any(lvl == "ERROR" and "unknown icon" in m for lvl, _, m in lint(st_bad)))
+
+    # OPT-2: 全部 4 套内置主题过 WCAG AA，且竖版封面大标题永不压顶节点
+    def test_opt02_four_palettes_wcag_and_cover_clearance(self):
+        from ev.core import PALETTES
+        for name, pal in PALETTES.items():
+            self.assertGreaterEqual(wcag_contrast(pal["ink"], pal["paper"]), 4.5, f"{name} ink contrast < 4.5")
+            self.assertGreaterEqual(wcag_contrast(pal["accent"], pal["paper"]), 3.0, f"{name} accent contrast < 3.0")
+        st = {"title": "道之解析", "nodes": [{"id": "d", "x": 320, "y": 131, "label": "道", "sub": "天地法则"}],
+              "scenes": [{"title": "五十就显衰，其实偏离了大道", "ghost": True, "say": ["差在哪"], "panel": [{"t": "term", "text": "道之解析"}]}]}
+        r = DeckRenderer(st, vertical=True, douyin=True, big_captions=True, scale=1.5)
+        img, boxes = r.render_state_image(0, 1, cover=True, as_rgb=True, native=True)
+        self.assertEqual(img.shape[:2], (1920, 1080))
+        h2_box = next(b for b in boxes if b[4].startswith("h2 "))
+        self.assertLess(h2_box[3], 320)
+
+    # OPT-3: 均衡两行折行消除单字/两字孤尾，向下出边自动避让副标文字
+    @forall(lists(text("春夏秋冬阴阳五行肝心脾肺肾气血经脉", 1, 2), 9, 14), examples=80)
+    def test_opt03_balanced_wrap_and_edge_clears_sub(self, chunks):
+        from PIL import Image, ImageDraw
+        from ev.render import _font, _wrap
+        sent = "".join(chunks) + "。"
+        d = ImageDraw.Draw(Image.new("RGB", (600, 100)))
+        lines = _wrap(d, sent, _font(46, False, True), 520, balance=True)
+        if len(lines) == 2:
+            self.assertGreaterEqual(len(lines[1]), 3, f"均衡折行不应残留极短孤尾: {lines}")
+        # 带 sub 的节点正下方出边起点距离圆心必须 > R + 28
+        g = geom_edge({"x": 300, "y": 200, "sub": "生·动·温"}, {"x": 300, "y": 460}, R=48.0)
+        self.assertGreater(g["s"][1] - 200.0, 48.0 + 28.0)
+
+    # OPT-4: 4x 真峰估算捕获采样间峰值 + 立体声混音真峰安全界 <= -1.0 dBTP
+    @forall(floats(0.05, 0.8), examples=40)
+    def test_opt04_true_peak_and_stereo_mix_headroom(self, amp):
+        from ev.audio import true_peak_db
+        vo = (amp * np.sin(2 * np.pi * 440 * np.arange(SR * 2, dtype=np.float32) / SR)).astype(np.float32)
+        out, _ = mix_audio(vo, [{"t": 0.0, "scene": 0, "beat": 0, "focus": True}], 2.0, no_music=True, sr=SR)
+        self.assertEqual(out.shape[0], 2)
+        self.assertLessEqual(true_peak_db(out), -1.0, "混音 4x 真峰必须严格 <= -1.0 dBTP")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""纯内存 NumPy DSP 音频管线：24kHz 零重采样、极速 EBU R128、BGM/语音缓存、向量化混音/配乐、并发硬件 AAC。"""
+"""纯内存 NumPy DSP 音频管线：44.1kHz 立体声 160kbps、4x 真峰防削波、EBU R128 饱满响度、向量化混音。"""
 from __future__ import annotations
 import asyncio, io, math, os, pathlib, subprocess, wave
 from concurrent.futures import ThreadPoolExecutor
@@ -6,7 +6,7 @@ from fractions import Fraction
 import av, numpy as np
 from .core import SKILL_ROOT, apply_pronounce, canonical_text
 
-SR, _BGM_CACHE, _VOICE_CACHE = 24000, {}, {}
+SR, _BGM_CACHE, _VOICE_CACHE = 44100, {}, {}
 
 def _k_weight(x: np.ndarray, sr: int) -> np.ndarray:
     if (n := len(x)) < 8: return x.astype(np.float32)
@@ -18,10 +18,17 @@ def _k_weight(x: np.ndarray, sr: int) -> np.ndarray:
     for i in range(0, n, nfft): seg = xf[i:i + nfft]; out[i:i + len(seg)] = np.fft.irfft(np.fft.rfft(seg, nfft) * H, nfft)[:len(seg)]
     return out
 
+def true_peak_db(pcm: np.ndarray) -> float:
+    arr = np.atleast_2d(np.asarray(pcm, dtype=np.float32))
+    if arr.shape[1] == 0: return -180.0
+    pk = float(np.max(np.abs(arr)))
+    if arr.shape[1] >= 4: pk = max(pk, float(np.max(np.abs(0.5625 * (arr[:, 1:-2] + arr[:, 2:-1]) - 0.0625 * (arr[:, :-3] + arr[:, 3:])))))
+    return 20.0 * math.log10(max(pk, 1e-9))
+
 def measure_lufs(pcm: np.ndarray, sr: int = SR) -> tuple[float, float]:
-    arr = np.atleast_2d(np.asarray(pcm, dtype=np.float32)); peak = float(np.max(np.abs(arr))) if arr.size else 0.0; tp = 20.0 * math.log10(max(peak, 1e-9))
-    if arr.shape[1] == 0 or peak < 1e-7: return -70.0, tp
-    dec = 2 if (sr >= 22000 and arr.shape[1] > sr * 8) else 1
+    arr = np.atleast_2d(np.asarray(pcm, dtype=np.float32)); tp = true_peak_db(arr)
+    if arr.shape[1] == 0 or tp < -130.0: return -70.0, tp
+    dec = 4 if (sr >= 40000 and arr.shape[1] > sr * 8) else (2 if (sr >= 22000 and arr.shape[1] > sr * 8) else 1)
     work, wsr = (arr[:, :(arr.shape[1] // dec) * dec].reshape(arr.shape[0], -1, dec).mean(axis=2), sr // dec) if dec > 1 else (arr, sr)
     sq, win, hop = sum((_k_weight(ch, wsr) ** 2) for ch in work), max(1, int(0.4 * wsr)), max(1, int(0.1 * wsr))
     if len(sq) < win: return -0.691 + 10.0 * math.log10(max(float(np.mean(sq)), 1e-12)), tp
@@ -42,8 +49,7 @@ def decode_audio(path: str | os.PathLike, sr: int = SR, mono: bool = True, max_s
             for rf in res.resample(fr): a = rf.to_ndarray(); chunks.append(a); got += a.shape[1]
             if cap and got >= cap: break
         if not (cap and got >= cap): chunks += [rf.to_ndarray() for rf in res.resample(None)]
-    if not chunks: return np.zeros((0,) if mono else (2, 0), dtype=np.float32)
-    arr = np.concatenate(chunks, axis=1).astype(np.float32); arr = arr[:, :cap] if (cap and arr.shape[1] > cap) else arr
+    arr = np.concatenate(chunks, axis=1).astype(np.float32) if chunks else np.zeros((0,) if mono else (2, 0), dtype=np.float32); arr = arr[:, :cap] if (cap and arr.shape[1] > cap) else arr
     return arr[0] if mono else arr
 
 def _encode_pcm(target, pcm: np.ndarray, codec: str, sr: int, fmt: str | None = None, opts: dict | None = None, bitrate: int | None = None):
@@ -59,8 +65,15 @@ def write_wav(path: str | os.PathLike, pcm: np.ndarray, sr: int = SR):
     with wave.open(str(path), "wb") as w: w.setnchannels(ch); w.setsampwidth(2); w.setframerate(sr); w.writeframes(data)
 
 def _lp(x: np.ndarray, alpha: float) -> np.ndarray:
-    if len(x) < 2: return x.astype(np.float32).copy()
-    nfft = 1 << (len(x) - 1).bit_length(); return np.fft.irfft(np.fft.rfft(x.astype(np.float32), nfft) * (alpha / (1 - (1 - alpha) * np.exp(-2j * np.pi * np.fft.rfftfreq(nfft, 1.0)))), nfft)[:len(x)].astype(np.float32)
+    nfft = 1 << max(1, len(x) - 1).bit_length(); return x.astype(np.float32).copy() if len(x) < 2 else np.fft.irfft(np.fft.rfft(x.astype(np.float32), nfft) * (alpha / (1 - (1 - alpha) * np.exp(-2j * np.pi * np.fft.rfftfreq(nfft, 1.0)))), nfft)[:len(x)].astype(np.float32)
+
+def limit_peaks(x: np.ndarray, ceil: float = 0.84, sr: int = SR) -> np.ndarray:
+    """前视限幅器：5ms 块峰值取 3 邻块最小增益（含前视与保持）再做块宽滑动平均平滑，稀疏真峰透明压到 ceil 之下且绝不过冲。"""
+    arr = np.atleast_2d(x); b, N = max(1, int(0.005 * sr)), x.shape[-1]; nb = -(-N // b)
+    pk = np.pad(np.abs(arr), ((0, 0), (0, nb * b - N))).reshape(arr.shape[0], nb, b).max(axis=2).max(axis=0)
+    r = np.pad(np.minimum(1.0, ceil / np.maximum(pk, 1e-9)), (1, 1), constant_values=1.0); G = np.minimum(np.minimum(r[:-2], r[1:-1]), r[2:])
+    cs = np.cumsum(np.pad(np.pad(np.repeat(G, b), (0, b)), (1, 0))); ma = ((cs[b:] - cs[:-b])[:N] / b)[None, :]
+    y = arr * ma; return y if true_peak_db(y) <= 20.0 * math.log10(ceil) else y * (ceil / max(10.0 ** (true_peak_db(y) / 20.0), 1e-6))
 
 def synth_music(dur: float, mood: str = "warm", seed: int = 7, tempo: float | None = None, sr: int = SR, mellow: bool = False) -> np.ndarray:
     dur, is_calm = max(0.05, float(dur)), mellow or mood == "calm"
@@ -103,18 +116,18 @@ def mix_audio(voice_pcm: np.ndarray | None, cues: list[dict], dur: float, bgm_pa
         sfx, starts, rng = np.zeros(n, dtype=np.float32), sorted({float(c["t"]) for c in cues if c.get("beat", 0) == 0}), np.random.default_rng(7)
         for k, t0 in enumerate(starts):
             last = k == len(starts) - 1; x = np.arange(int((1.4 if last else 0.22) * sr), dtype=np.float32) / sr
-            w = ((np.sin(2 * np.pi * 659.25 * x) + 0.5 * np.sin(2 * np.pi * 987.77 * x) * np.exp(-x * 3)) * np.exp(-x * 2.6) * 0.34 if last else (np.sin(2 * np.pi * 1174.66 * x) + 0.4 * np.sin(2 * np.pi * 1760 * x)) * np.exp(-x * 34) * 0.22)
+            w = ((np.sin(2 * np.pi * 659.25 * x) + 0.5 * np.sin(2 * np.pi * 987.77 * x) * np.exp(-x * 3)) * np.exp(-x * 2.6) * 0.28 if last else (np.sin(2 * np.pi * 1174.66 * x) + 0.4 * np.sin(2 * np.pi * 1760 * x)) * np.exp(-x * 34) * 0.2)
             if 0 <= (i0 := int(t0 * sr)) < n: sfx[i0:i0 + min(len(w), n - i0)] += w[:min(len(w), n - i0)]
+        L = max(8, int(0.55 * sr)); x = np.arange(L, dtype=np.float32) / sr; ns = rng.standard_normal(L).astype(np.float32); sw = np.exp(-x * 5.5)  # whoosh 仅计算一次，所有聚焦点复用
+        y = (sw * _lp(ns, 1 - math.exp(-2 * math.pi * 2800 / sr)) + (1 - sw) * _lp(ns, 1 - math.exp(-2 * math.pi * 350 / sr))) * (np.maximum(0.0, np.sin(np.pi * x / max(float(x[-1]), 1e-6))) ** 1.5) * 0.12
         for c in cues:
-            if not c.get("focus"): continue
-            L = max(8, int(0.55 * sr)); x = np.arange(L, dtype=np.float32) / sr; ns = rng.standard_normal(L).astype(np.float32); sw = np.exp(-x * 5.5)
-            y = (sw * _lp(ns, 1 - math.exp(-2 * math.pi * 2800 / sr)) + (1 - sw) * _lp(ns, 1 - math.exp(-2 * math.pi * 350 / sr))) * (np.maximum(0.0, np.sin(np.pi * x / max(float(x[-1]), 1e-6))) ** 1.5) * 0.12
-            if 0 <= (i0 := int(float(c["t"]) * sr)) < n: sfx[i0:i0 + min(L, n - i0)] += y[:min(L, n - i0)]
+            if c.get("focus") and 0 <= (i0 := int(float(c["t"]) * sr)) < n: sfx[i0:i0 + min(L, n - i0)] += y[:min(L, n - i0)]
         out += (sfx * 0.9)[None, :]
-    np.clip(out, -0.6, 0.6, out=out); in_i, tp = measure_lufs(out, sr)
-    if in_i > -69.5: out *= float(10.0 ** (min(-14.0 - in_i, -1.5 - tp) / 20.0))
+    # 两遍 EBU R128：线性推子到 -15.5 LUFS，再由前视限幅器把稀疏真峰透明压到 -1.5 dBTP（不做全局真峰让步，响度饱满不削波）
+    in_i, _ = measure_lufs(out, sr)
+    if in_i > -69.5: out = limit_peaks(out * float(10.0 ** ((-15.5 - in_i) / 20.0)), 0.84, sr).astype(np.float32)
     idx = np.arange(n, dtype=np.uint32); out += ((((idx * np.uint32(2654435761)) >> np.uint32(16)) % np.uint32(3)).astype(np.float32) - 1.0)[None, :] / 32768.0
-    np.clip(out, -1.0, 1.0, out=out); return out, in_i
+    np.clip(out, -0.84, 0.84, out=out); return out, in_i
 
 def assemble_voice(cues: list[dict], clips_dir: str | os.PathLike | None, sr: int = SR) -> tuple[dict[str, np.ndarray], dict[str, float]]:
     if not clips_dir or not pathlib.Path(clips_dir).exists(): return {}, {}
@@ -123,7 +136,9 @@ def assemble_voice(cues: list[dict], clips_dir: str | os.PathLike | None, sr: in
     if miss := [lid for lid in lids if lid not in files]: raise FileNotFoundError(f"缺少配音片段 {miss[0]}.mp3")
     def load_one(lid):
         p = files[lid]; key = (str(p.resolve()), p.stat().st_mtime_ns, sr)
-        if key not in _VOICE_CACHE: _VOICE_CACHE[key] = decode_audio(p, sr=sr, mono=True)
+        if key not in _VOICE_CACHE:  # 读入即归一到 -20 LUFS（峰值不破 0.5，纯增益不削波），兼容历史遗留的过轻配音片段
+            pcm = decode_audio(p, sr=sr, mono=True); cur, tp = measure_lufs(pcm, sr)
+            _VOICE_CACHE[key] = pcm * min(10.0 ** ((-20.0 - cur) / 20.0), 0.5 / max(10.0 ** (tp / 20.0), 1e-6)) if cur > -69.5 else pcm
         return _VOICE_CACHE[key]
     with ThreadPoolExecutor(max_workers=min(6, max(1, len(lids)))) as ex: pcms = list(ex.map(load_one, lids))
     return dict(zip(lids, pcms)), {lid: len(p) / sr for lid, p in zip(lids, pcms)}
@@ -134,12 +149,13 @@ def lay_voice_track(cues: list[dict], cache: dict[str, np.ndarray], total_dur: f
         if c.get("beat", 0) >= 1 and (pcm := cache.get(c["line_id"])) is not None and (m := min(len(pcm), n - (i0 := int(round(c["t"] * sr))))) > 0: track[i0:i0 + m] = pcm[:m]
     return track
 
-def encode_aac_blob(pcm: np.ndarray, sr: int = SR) -> tuple[bytes, str]:
-    arr = np.atleast_2d(np.clip(pcm, -1.0, 1.0)); mono = arr.mean(axis=0, keepdims=True) if arr.shape[0] > 1 else arr
+def encode_aac_blob(pcm: np.ndarray, sr: int = SR, fast: bool = False) -> tuple[bytes, str]:
+    """44.1kHz 立体声 160kbps 高保真 AAC（--fast 为单声道 128kbps 预览音轨），优先 Windows MediaFoundation 编码器。"""
+    arr = np.atleast_2d(np.clip(pcm, -1.0, 1.0)); st, ch, br = (arr[:1], 1, "128k") if fast else ((np.repeat(arr, 2, axis=0) if arr.shape[0] == 1 else arr[:2]), 2, "160k")
     if os.name == "nt":
-        r = subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "pipe:0", "-c:a", "aac_mf", "-b:a", "96k", "-f", "matroska", "pipe:1"], input=(mono[0] * 32767.0).astype("<i2").tobytes(), capture_output=True)
+        r = subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(sr), "-ac", str(ch), "-i", "pipe:0", "-c:a", "aac_mf", "-b:a", br, "-f", "matroska", "pipe:1"], input=(st.T * 32767.0).astype("<i2").tobytes(), capture_output=True)
         if r.returncode == 0 and r.stdout: return r.stdout, "matroska"
-    buf = io.BytesIO(); _encode_pcm(buf, mono, "aac", sr, fmt="matroska", opts={"aac_coder": "fast"}, bitrate=96000); return buf.getvalue(), "matroska"
+    buf = io.BytesIO(); _encode_pcm(buf, st, "aac", sr, fmt="matroska", opts={"aac_coder": "fast"}, bitrate=int(br[:-1]) * 1000); return buf.getvalue(), "matroska"
 
 def tts_run(lines: list[tuple[str, str]], clips_dir: str | os.PathLike, voice: str = "zh-CN-YunyangNeural", rate: str = "-4%", pronounce: dict | None = None, voices: dict | None = None, target_lufs: float = -20.0, audition: str | None = None, out_dir: str = "audition"):
     import edge_tts

@@ -88,7 +88,7 @@ def split_book_volumes(toc: list[dict], vol_pages: list[dict[int, str]], min_cha
         (dropped.append(e["title"]) if chars < min_chars else out.append({"title": e["title"], "part": e["part"], "vol": e["vol"], "pages": [e["page"], hi - 1], "chars": chars, "body": body}))
     return out, dropped
 
-def book_cmd(cmd: str, paths: list[str], levels: int = 2, offset: int | None = None, min_chars: int = 400, max_episodes: int = 0, title: str | None = None):
+def book_cmd(cmd: str, paths: list[str], levels: int = 2, offset: int | None = None, min_chars: int = 400, max_episodes: int = 0, title: str | None = None, write_progress: bool = False):
     if cmd == "plan":
         import pymupdf
         out, files = pathlib.Path(paths[-1]), paths[:-1]; out.mkdir(parents=True, exist_ok=True); rp = lambda fp: [p.get_text("text") for p in pymupdf.open(fp)]; toc = []
@@ -113,7 +113,19 @@ def book_cmd(cmd: str, paths: list[str], levels: int = 2, offset: int | None = N
         dump_json(out / "series.json", ser); dump_json(out / "cast.json", {"_说明": "一季共用的角色表"}); return ser
     d = pathlib.Path(paths[0]); ser = load_json(d / "series.json")
     st_of = lambda e: "成片" if list((d / e["dir"]).glob("*.mp4")) else ("分镜" if (d / e["dir"] / "story.json").exists() else ("图" if (d / e["dir"] / "graph.json").exists() and (d / e["dir"] / "claims.json").exists() else "原文"))
-    if cmd == "status": [print(f"  {e['n']:03d}  {st_of(e)}  {e['title']}") for e in ser["episodes"]]
+    if cmd == "status":
+        rows_md, done_cnt = [], 0
+        for e in ser["episodes"]:
+            st = st_of(e); print(f"  {e['n']:03d}  {st}  {e['title']}")
+            if write_progress and st == "成片":
+                done_cnt += 1; epd, dn = d / e["dir"], e["dir"]; hm, vm = epd / f"{dn}.mp4", epd / f"{dn}-vertical.mp4"; dur_s = 0.0
+                if hm.exists():
+                    with av.open(str(hm), mode="r") as cc: dur_s = float(cc.duration / av.time_base) if cc.duration else 0.0
+                rows_md.append(f"| {e['n']:03d} | {e['part']} | {e['title']} | 已成片 | `{dn}/{dn}.mp4` ({dur_s:.1f}s) | {'有' if vm.exists() else '无'} | {len(list((epd / f'{dn}-carousel').glob('*.png'))) if (epd / f'{dn}-carousel').exists() else 0}张 | {(load_json(epd / f'{dn}.manifest.json') if (epd / f'{dn}.manifest.json').exists() else {}).get('made_at', '')} |")
+        if write_progress:
+            nxt = next((x for x in ser["episodes"] if st_of(x) != "成片"), None)
+            (d / "PROGRESS.md").write_text("\n".join([f"# 《{ser['book']}》全季动画视频生产进度台账", "", f"- 总集数：{len(ser['episodes'])} 集 | 已出成片：**{done_cnt} / {len(ser['episodes'])}**（由磁盘实况自动生成，单一事实源）", f"- 下一待产：`{nxt['dir'] if nxt else '全部完成'}`", "", "| 集号 | 篇名 | 标题 | 状态 | 16:9 横版 | 9:16 竖版 | 图文卡 | 生成时间 |", "|---:|---|---|---|---|---|---|---|"] + rows_md) + "\n", encoding="utf-8")
+            print(f"wrote {d / 'PROGRESS.md'} ({done_cnt}/{len(ser['episodes'])} 成片)")
     else:
         if (e := next((x for x in ser["episodes"] if st_of(x) == "原文"), None)) is None: raise SystemExit("每一集都有 graph.json 了")
         print((d / e["dir"] / "text.txt").read_text(encoding="utf-8"))

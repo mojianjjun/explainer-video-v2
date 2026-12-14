@@ -1,11 +1,3 @@
 #!/usr/bin/env bash
-# 检查 explainer-video v2 运行依赖（无需 Chromium / Node / Playwright）
-set -euo pipefail
-miss=0
-for mod in av cv2 numpy PIL; do
-  python3 -c "import $mod" 2>/dev/null && echo "ok    python:$mod" || { echo "MISSING python:$mod -> pip install av opencv-python pillow numpy"; miss=1; }
-done
-for opt in edge_tts pypinyin faster_whisper pymupdf pyJianYingDraft; do
-  python3 -c "import $opt" 2>/dev/null && echo "ok    optional:$opt" || echo "note  optional:$opt 未安装（按需安装）"
-done
-exit $miss
+# 检查 explainer-video v2 运行依赖（核心必装 4 项 + 可选 5 项），缺核心依赖退出码 1
+python3 -c "import importlib.util as u,sys; m=[('av',1),('cv2',1),('numpy',1),('PIL',1),('edge_tts',0),('pypinyin',0),('faster_whisper',0),('pymupdf',0),('pyJianYingDraft',0)]; [print(('ok   ' if u.find_spec(x) else ('MISSING ' if c else 'note  '))+('python:' if c else 'optional:')+x) for x,c in m]; sys.exit(0 if all(u.find_spec(x) for x,c in m if c) else 1)"

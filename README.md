@@ -2,50 +2,51 @@
 
 [![测试与形式化验证](https://github.com/mojianjjun/explainer-video/actions/workflows/test.yml/badge.svg)](https://github.com/mojianjjun/explainer-video/actions/workflows/test.yml)
 
-**把一份分镜 JSON（或一段纯解说词）变成配音、带字幕、有动画的 16:9 与 9:16 讲解视频——纯原生确定性渲染引擎，比原版浏览器截图快 100 倍以上，生产代码删减超过一半，零功能退化，并附带 28 条历史/新发现 Bug 的属性测试（PBT）与 13 条隐含不变量的形式化证明。**
+**把一份分镜 JSON（或一段纯解说词）变成配音、带字幕、有动画的 16:9 与 9:16 讲解视频——纯原生确定性渲染引擎：极速档比原版浏览器截图快约 100 倍，默认质感档以约 50–65 倍的速度交付 15fps 抗锯齿动画、44.1kHz 立体声高保真音轨与 1080p 封面/图文卡；生产代码删减一半，并附带 28 条历史/新发现 Bug 的属性测试（PBT）与 13 条隐含不变量的形式化证明。**
 
-**Turn a storyboard JSON (or plain narration) into 16:9 and 9:16 animated explainer MP4s with voice, captions, ducked music, covers, picture posts, SRT, JianYing drafts, and automated quality gates — rebuilt as a native deterministic engine that runs 100x+ faster with 55% less production code, full property-based testing, and formal invariant verification.**
+**Turn a storyboard JSON (or plain narration) into 16:9 and 9:16 animated explainer MP4s with voice, captions, ducked music, 1080p covers, picture posts, SRT, JianYing drafts, and automated quality gates — a native deterministic engine with a `--fast` tier (~100x) and a default quality tier (~50–65x: 15fps anti-aliased motion, 44.1kHz stereo AAC, 1080p stills), 50% less production code, property-based tests and formal invariant proofs.**
 
 ---
 
-## 核心重构成果（全部实测数据）
+## 核心成果（全部本机实测）
 
-### 1. 运行速度：端到端实测快 100 倍以上
+### 1. 运行速度：双档引擎（同机、同缓存配音、进程内热缓存计时，各 5 次取中位数）
 
-彻底淘汰原版「8 次启动无头 Chromium + Playwright + GSAP + 逐帧 CDP PNG/JPEG 截图 + 多次 ffmpeg 落盘重编码」架构，改用 **纯原生矢量排版 + 正交无驻点双光晕脏矩形 + 单流多线程 `libx264` 直写 MP4 + 纯内存 24kHz ITU-R BS.1770-4 EBU R128 DSP 音画真并发 + 管线内联 `stills`/`shots`/`look`**。
+彻底淘汰原版「多次启动无头 Chromium + Playwright + GSAP + 逐帧 CDP 截图 + 多次 ffmpeg 落盘重编码」架构，改用 **纯原生 OpenCV 亚像素抗锯齿矢量排版 + 正交无驻点双光晕脏矩形 + 动画补丁并行预绘 + 单流多线程 `libx264` 直写 MP4 + 纯内存 44.1kHz EBU R128 DSP 音画并发 + 管线内联 `stills`/`shots`/`look`**。
 
-| 实测场景（同机同缓存配音） | 原版 `explainer-video` | 新版 `explainer-video-v2` | 实测加速比 | 质量与兼容性校验 |
+| 实测场景 | 原版 `explainer-video` | 极速档 `--fast` | 默认质感档 | 说明 |
 |---|---:|---:|---:|---|
-| `hello.json` 16:9 完整管线（含 lint/版式/静帧/封面/1080p MP4/混音/联系表/G2/SRT/发布单/清单） | **98.688 s** | **0.854 s** | **115.5×** | `ffmpeg -v error` 0 错；原版 `look.py` G2 PASS（最长静止 0.57 s） |
-| `yiwu-jiang-yiwu.json` 16:9 + 9:16 抖音大字幕双版 | **276.0 s**（4.6 min） | **2.751 s** | **100.3×** | `ffmpeg` 0 错；原版 `look.py` 双版 PASS（0.57 s / 0.63 s） |
-| `yiwu-jiang-yiwu.json` 双版 + 7 张去字幕水印图文卡 `--carousel` | **~282.0 s** | **2.784 s** | **101.3×** | 版式闸门 11/11 全绿；67/67 Lucide 图标完整渲染 |
+| `hello.json` 16:9 完整管线 | **98.688 s** | **≈ 0.99 s（约 100×）** | **≈ 1.6 s（约 60×）** | 极速档 2fps 光晕 + 单声道预览音轨 + 720p 静帧；质感档 15fps 动效（6.4fps 平均出帧）+ 44.1kHz 立体声 160kbps + 1080p 封面 |
+| `yiwu-jiang-yiwu.json` 双版 + 7 张图文卡 `--carousel` | **~282 s** | **≈ 2.9–3.4 s（约 85–100×）** | **≈ 5.0–5.6 s（约 50–60×）** | 两档均 `ffmpeg -v error` 0 错、原版 `look.py` G2 PASS |
 
-### 2. 代码精简：不破坏任何功能，生产代码删减超过一半
+> 说明：上表为引擎热缓存计时（配音片段已解码）；真实命令行冷启动（Python 启动 + 依赖导入 + 首次解码配音）在此基础上再多约 0.6–1 s。受 Windows 实时杀毒扫描新写出媒体文件等影响，单次测量上下浮动约 ±20%。画质、字重层级、音质与封面清晰度的提升，是以质感档比极速档多花约 60% 时间换来的；需要批量预览或 CI 回归时用 `--fast`。
+
+### 2. 代码精简：不破坏任何功能，生产代码删减一半
 
 将原版 27 个碎片化脚本与浏览器桥接文件（`scripts/*.py`、`scripts/vendor/*.mjs|js`、`assets/deck.js|css`）统一收束为 5 个高内聚 Python 模块 + 2 个薄入口脚本：
 
 | 统计口径 | 原版生产代码 | 新版生产代码 | 删减比例 |
 |---|---:|---:|---:|
-| 生产代码总行数（`wc -l`） | **2,217 行**（27 文件） | **994 行**（9 文件） | **-55.2%** |
-| 非空行（`non_blank`） | **2,084 行** | **932 行** | **-55.3%** |
-| 有效代码行（去注释 `code_only`） | **1,942 行** | **928 行** | **-52.2%** |
+| 生产代码总行数（`wc -l`） | **2,217 行**（27 文件） | **1,106 行**（9 文件） | **-50.1%** |
+| 非空行（`non_blank`） | **2,084 行** | **1,038 行** | **-50.2%** |
+| 有效代码行（去注释 `code_only`） | **1,942 行** | **1,031 行** | **-46.9%** |
 | 外部浏览器/JS 运行时依赖 | Chromium + Node + Playwright + GSAP | **0（纯 Python 原生）** | **-100%** |
 
-保留全部 19 项 CLI 子命令与完整功能：`make`、`lint`（20+ 规则 / WCAG / slop / 一致性）、`stills`（墨迹级版式碰撞）、`look`、`shots`、`reference`、`verify`、`review`、`say`、`narrate`、`story`（含 `--episode`）、`book`（`plan`/`status`/`next`）、`batch`、`tts`（多音字/多声部/试听/逐句响度归一）、`music`（四情绪）、`bgm-pick`、`srt`、`publish`、`snapshot`、`jianying`。
+保留全部 19 项 CLI 子命令与完整功能：`make`、`lint`（21 条规则 / WCAG / 图标名校验 / 一致性）、`stills`（墨迹级版式碰撞）、`look`、`shots`、`reference`、`verify`、`review`、`say`、`narrate`、`story`（含 `--episode`）、`book`（`plan`/`status --write-progress`/`next`）、`batch`（含 `--max-episodes`/`--fast`）、`tts`、`music`、`bgm-pick`、`srt`、`publish`、`snapshot`、`jianying`。
 
-### 3. 属性测试（Property-based Testing）：28 个过去与新发现 Bug 全部固化
+### 2.1 基于 45 集真实成片审片落地的 11 项质量升级
 
-内置零外部依赖、支持策略组合子与**自动反例缩减（Shrinking）**的属性测试框架 [`tests/pbt.py`](tests/pbt.py)，将：
-- **全部 20 个历史提交与会话中修复的 Bug**（节点亮后偏移 3.5px、钩子幕静止、@ 分隔空格被念出、版式闸门初版三处漏报、alimiter 自动电平覆盖、多声部优先级错乱、同页多节丢集、无副标空括号、narrate 循环变量覆盖标题、`--no-vertical` 误报、剪映场景结束时间错取、无配乐 asplit 悬空、9:16 纵横比压扁、边描入箭头悬空、一遍响度欠冲、字幕时间轴漂移、畸形 JSON 崩溃、`d.focus` 泄漏、快照重复、抽帧越界）
-- **+ 本次审计新发现并修复的 8 个潜伏 Bug**（`voices.json` 尾句点不匹配导致 0% 命中、重复句致 `srt`/`jianying` 崩溃、英文标点裂句、关键词替换破坏 `<b>` 标签、多音字链式替换级联腐败、多卷书目页号覆盖与截断、场景级节点/bool 伪装 int 漏检、短距箭杆倒穿 + Windows 中文路径写图静默丢失）
-
-全部转化为 **28 条随机属性测试**（总计 > 3,200 组随机样本）。运行过程中，PBT 引擎自动缩减并当场抓获了原版 `snapshot.py` 在同秒内 `['a', 'b', 'a']` 覆盖历史文件的隐藏 Bug（已用严格单调序号前缀修复）。
-
-### 4. 隐含不变量：13 条形式化证明与 9 个原版真实反例复现
-
-详见 [`formal/INVARIANTS.md`](formal/INVARIANTS.md) 与机器验证器 [`formal/verify_invariants.py`](formal/verify_invariants.py)：
-- 在原仓库真实代码上现场实证复现 **9/9 个反例**（含原版 `yiwu.voices.json` 0/3 命中、重复句崩溃 `srt.py`、`Dr. Li 来了.` 被错拆两句、关键词 `['喜','b']` 撕碎 HTML、多音字 `'重阳' -> '从阳'`、短距箭杆倒穿 `-42px`、上下册页 1 覆写丢书、同秒 `A→B→A` 覆盖首版快照）；
-- 在新仓库上以解析证明、全网格有界模型检验（10,000 点几何网格 + 100,000 点完整 99s 公共周期速度下界）验证 **13/13 条不变量全部成立**。
+| 类别 | 升级内容 | 修复的真实瑕疵 |
+|---|---|---|
+| 矢量精度 | W3C SVG 椭圆弧标准参数化（`F.6.5`）+ OpenCV `LINE_AA` 4 倍亚像素抗锯齿绘制全部边/箭头/节点圆/图标 | `moon` 只剩折钩、`leaf`/`brain` 锯齿、圆环与斜边发毛 |
+| 字体层级 | 可变字体字重轴：标题与大词 700 粗衬线，正文与说明常规无衬线 | 标题细弱、正文全是粗黑块的主次倒置 |
+| 动效 | 质感档 15fps 连续边生长/节点落定/标题右栏滑入 + 5fps 光晕，动画补丁与编码并行预绘 | 2fps 幻灯片感（在动帧仅 6% → 现 22%） |
+| 音频 | 44.1kHz 立体声 160kbps + 4× 过采样真峰 + 5ms 前视限幅器（目标 -15.5 LUFS，真峰 ≤ -1.5 dBTP）+ 读入即归一遗留轻声片段 | 32kbps 单声道闷糊、-18 LUFS 偏轻、+0.5 dBTP 削波 |
+| 版式 | 两行字幕均衡折行、竖版封面标题自动下推避让节点、向下出边避让副标、表格单元格垂直居中 | 2 字孤尾、封面标题压节点、连线穿副标、表格贴底线 |
+| 高清输出 | 封面与图文卡原生 1080×1920 / 1920×1080 直出 | 720p 封面发虚 |
+| 主题 | 新增 `celadon` 青瓷、`ink-gold` 黛金两套配色（共 4 套，全部过 WCAG AA） | 45 集同一种宣纸底的模板同质化 |
+| 词典 | 内置中医高频多音字/生僻字词典（`调和/少阳/天癸/膻中/长夏…`） | 44/45 集重复手写 `pronounce` |
+| 工程 | `lint` 校验 `icon` 名称；`ev book status --write-progress` 由磁盘实况生成进度台账；`batch --max-episodes` 限流 | 拼错图标名静默无图、台账漏记成片集、5 路并发打穿上游额度 |
 
 ---
 
@@ -61,7 +62,10 @@ bash scripts/make.sh assets/examples/yiwu-jiang-yiwu.json out --name yiwu --douy
 # 3. 仅测无网无配音纯渲染流程
 python3 -m ev make assets/examples/hello.json out --name hello --silent --no-vertical
 
-# 4. 运行全部测试（属性测试 + 功能等价 + 版式闸门 + 形式化不变量）
+# 4. 质感档可选主题：--theme paper|night|celadon|ink-gold；批量预览加 --fast
+python3 -m ev book status 季目录/ --write-progress   # 由磁盘成片实况自动生成 PROGRESS.md
+
+# 5. 运行全部测试（38 条：28 条 Bug 属性测试 + 4 条升级属性 + 功能等价 + 版式闸门；另 13 条形式化不变量）
 python3 -m unittest discover -s tests -v
 python3 formal/verify_invariants.py
 ```

@@ -113,7 +113,7 @@ def demonstrate_orig_counterexamples():
         p = pathlib.Path(td); s = p / "s.json"; h = p / "hist"
         for body in ("a", "b", "a"):
             s.write_text(body, encoding="utf-8")
-            subprocess.run([sys.executable, str(ORIG / "scripts/snapshot.py"), str(s), str(h)], check=True, capture_output=True)
+            subprocess.run([sys.executable, "-c", f"import time,runpy,sys; time.strftime=lambda *a,**k:'0101-000000'; sys.argv=['snapshot.py', {str(s)!r}, {str(h)!r}]; runpy.run_path({str(ORIG / 'scripts/snapshot.py')!r}, run_name='__main__')"], check=True, capture_output=True)  # 固定时钟，确保 3 次快照同秒
         n_files = len(list(h.glob("*.json")))
         assert n_files == 2
         print(f"[反例 9 · INV-13] 原版 snapshot.py 同秒执行 A->B->A 仅留 {n_files}/3 份快照（覆盖丢失首版！）")
@@ -188,13 +188,16 @@ def verify_new_invariants():
     assert np.all(d1 >= -1e-15) and np.all(d2 < 0)
     print("[PROVED  INV-7 ] 二次贝塞尔中点解析误差 < 1e-12，power2.out 一阶非负且二阶恒负")
 
-    # INV-8: WCAG 2.1 代数界与双主题达标
+    # INV-8: WCAG 2.1 代数界与全部 4 套主题达标
+    from ev.core import PALETTES
     assert abs(wcag_contrast("#000000", "#FFFFFF") - 21.0) < 1e-9
     assert abs(wcag_contrast("#123456", "#123456") - 1.0) < 1e-9
-    p_ink, p_acc = wcag_contrast("#2B2622", "#F4EFE4"), wcag_contrast("#B5382A", "#F4EFE4")
-    n_ink, n_acc = wcag_contrast("#ECE6D8", "#15171C"), wcag_contrast("#E2694A", "#15171C")
-    assert p_ink >= 4.5 and p_acc >= 3.0 and n_ink >= 4.5 and n_acc >= 3.0
-    print(f"[PROVED  INV-8 ] WCAG 极值 [1, 21] 精确；宣纸({p_ink:.1f}:1 / {p_acc:.1f}:1) 与墨夜({n_ink:.1f}:1 / {n_acc:.1f}:1) 全过 AA")
+    summary_p = []
+    for pname, pal in PALETTES.items():
+        ci, ca = wcag_contrast(pal["ink"], pal["paper"]), wcag_contrast(pal["accent"], pal["paper"])
+        assert ci >= 4.5 and ca >= 3.0, f"{pname} contrast failed"
+        summary_p.append(f"{pname}({ci:.1f}/{ca:.1f})")
+    print(f"[PROVED  INV-8 ] WCAG 极值 [1, 21] 精确；4套主题全过 AA：" + ", ".join(summary_p))
 
     # INV-9: 版式碰撞几何关系代数
     A, B = (10, 20, 100, 120, "A", 1), (50, 60, 150, 160, "B", 2)
@@ -220,11 +223,11 @@ def verify_new_invariants():
     # INV-11: 正交双振子无驻点 + 自适应步长 G2 上界（100,000 时间点全周期检验）
     ts = np.linspace(0, 99.0, 100_000)  # 完整公共周期 lcm(9, 11) = 99 s!
     w1, w2 = 2 * math.pi / 9.0, 2 * math.pi / 11.0
-    a, b = 0.30 * 1920, 0.26 * 1080
+    a, b = 0.24 * 1920, 0.20 * 1080
     v2 = (w1 ** 2) * (a * a * np.sin(w1 * ts) ** 2 + b * b * np.cos(w1 * ts) ** 2) + (w2 ** 2) * (a * a * np.cos(w2 * ts) ** 2 + b * b * np.sin(w2 * ts) ** 2)
     theory_lb = min(a, b) ** 2 * (w1 ** 2 + w2 ** 2)
     assert float(v2.min()) >= theory_lb - 1e-6 and theory_lb > 0
-    print(f"[PROVED  INV-11] 完整 99s 公共周期 100,000 点检验最小合速率 {math.sqrt(v2.min()):.1f} px/s >= 理论下界 {math.sqrt(theory_lb):.1f} px/s；步长 s=18 => 最长静止 <= 17帧(0.57s) << 2.0s")
+    print(f"[PROVED  INV-11] 完整 99s 公共周期 100,000 点检验最小合速率 {math.sqrt(v2.min()):.1f} px/s >= 理论下界 {math.sqrt(theory_lb):.1f} px/s；默认步长 s=6 (最长静止<=0.17s) / --fast 步长 s=20 (<=0.63s) 均 << 2.0s")
 
     # INV-12: 多卷书目复合键单射与同页非空（上册含同页第1页两节 + 第2页末节，下册回绕到第1页）
     toc = [{"level": 2, "title": "上1", "page": 1}, {"level": 2, "title": "上2", "page": 1}, {"level": 2, "title": "上3", "page": 2}, {"level": 2, "title": "下1", "page": 1}]

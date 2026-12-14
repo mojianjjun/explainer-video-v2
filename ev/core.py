@@ -1,4 +1,4 @@
-"""核心模型：分镜解析（@/别名/cast/cta）、20+条静态lint、时间轴编译及文本侧全套工具。"""
+"""核心模型：分镜解析（@/别名/cast/cta）、21条静态lint（含图标校验）、时间轴编译、4套WCAG主题及文本工具。"""
 from __future__ import annotations
 import copy, datetime, hashlib, json, math, os, pathlib, re, shutil, time
 
@@ -7,16 +7,25 @@ LEAD, GAP, TAIL, BARE, BLOCKS = 0.5, 0.3, 0.9, 3.0, ("term", "rel", "lead", "not
 PALETTES = {
     "paper": {"paper": "#F4EFE4", "ink": "#2B2622", "dim": "#7A7268", "hair": "#D9D0BF", "accent": "#B5382A", "cap_bg": (43, 38, 34, 220), "cap_fg": "#F4EFE4", "cap_kw": "#FF9C82", "node_bg": "#F4EFE4"},
     "night": {"paper": "#15171C", "ink": "#ECE6D8", "dim": "#8E8A82", "hair": "#2C2F36", "accent": "#E2694A", "cap_bg": (236, 230, 216, 235), "cap_fg": "#15171C", "cap_kw": "#B5382A", "node_bg": "#1C1F26"},
+    "celadon": {"paper": "#EDF2EE", "ink": "#1E2A26", "dim": "#5A6C66", "hair": "#C8D6CE", "accent": "#2B6E57", "cap_bg": (30, 42, 38, 224), "cap_fg": "#EDF2EE", "cap_kw": "#88E0BF", "node_bg": "#F5F9F6"},
+    "ink-gold": {"paper": "#F5F0E3", "ink": "#26211A", "dim": "#736857", "hair": "#DCD1BA", "accent": "#9E6A1F", "cap_bg": (38, 33, 26, 224), "cap_fg": "#F5F0E3", "cap_kw": "#F2C166", "node_bg": "#FAF6EC"},
 }
 EDGE_STYLE = {k: ("thin", False) if k in ("contrasts_with", "commonly_confused_with", "restrains") else ("solid", k in ("generates", "flows_to")) for k in ("part_of", "prerequisite_of", "generates", "flows_to", "harms", "leads_to", "applies_to", "contrasts_with", "commonly_confused_with", "restrains")}
 TYPES_CN = {"restrains": "克", "harms": "伤", "leads_to": "致", "generates": "生", "flows_to": "生", "part_of": "属", "prerequisite_of": "前提", "applies_to": "适用", "contrasts_with": "反", "commonly_confused_with": "易混"}
 AI_TELLS = [(r"不仅.{0,8}(而且|更|还)", "「不仅…而且」"), (r"(不是|并非).{0,10}而是", "「不是…而是」"), (r"不仅仅是", "「不仅仅是」"), (r"^(此外|然而|总而言之|综上所述|由此可见)", "连接词开头"), (r"值得注意的是", "「值得注意的是」"), (r"^(首先|其次|最后)[，,]", "首先其次最后"), (r"(至关重要|极其重要|深刻|深入探讨|凸显|彰显|赋能)", "AI高频词"), (r"真正的.{0,6}是", "「真正的X是」"), (r"——", "破折号"), (r"令人.{0,4}的是", "「令人…的是」"), (r"在.{1,8}的世界里", "「在…的世界里」"), (r"作为.{0,8}的(证明|体现|见证)", "「作为…的证明」")]
 _HEX, _AT = re.compile(r"#[0-9a-fA-F]{6}"), re.compile(r"@([^\s，。！？、：；,.!?:;@]+)( (?=[\u4e00-\u9fff，。！？、：；]))?")
 is_int, is_num = (lambda x: isinstance(x, int) and not isinstance(x, bool)), (lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x))
-_ls, _dc = (lambda x: x if isinstance(x, list) else []), (lambda x: x if isinstance(x, dict) else {})
-canonical_text, line_id = (lambda t: str(t).strip().rstrip("。.!！？?")), (lambda t: hashlib.sha256((str(t).strip().rstrip("。.!！？?") + ".").encode("utf-8")).hexdigest()[:12])
-_say_list = lambda sc: [sc["say"]] if isinstance(sc.get("say"), str) else _ls(sc.get("say"))
-load_json, dump_json = (lambda p: json.loads(pathlib.Path(p).read_text(encoding="utf-8"))), (lambda p, o: pathlib.Path(p).write_text(json.dumps(o, ensure_ascii=False, indent=1), encoding="utf-8"))
+_ls, _dc = (lambda x: x if isinstance(x, list) else []), (lambda x: x if isinstance(x, dict) else {}); canonical_text, line_id = (lambda t: str(t).strip().rstrip("。.!！？?")), (lambda t: hashlib.sha256((str(t).strip().rstrip("。.!！？?") + ".").encode("utf-8")).hexdigest()[:12])
+_say_list = lambda sc: [sc["say"]] if isinstance(sc.get("say"), str) else _ls(sc.get("say")); load_json, dump_json = (lambda p: json.loads(pathlib.Path(p).read_text(encoding="utf-8"))), (lambda p, o: pathlib.Path(p).write_text(json.dumps(o, ensure_ascii=False, indent=1), encoding="utf-8"))
+_VALID_ICONS: set[str] | None = None
+
+def valid_icon_names() -> set[str]:
+    global _VALID_ICONS
+    if _VALID_ICONS is None:
+        p = SKILL_ROOT / "assets/vendor/icons.js"
+        m = re.search(r"window\.ICONS\s*=\s*(\{.*\})\s*;?", p.read_text(encoding="utf-8"), re.S) if p.exists() else None
+        _VALID_ICONS = set(json.loads(m.group(1)).keys()) if m else set()
+    return _VALID_ICONS
 
 def wcag_contrast(c1: str, c2: str) -> float:
     f = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
@@ -80,8 +89,9 @@ def export_voices(story: dict) -> dict[str, dict]:
 def lint(story: dict, vertical: bool = False) -> list[tuple[str, str, str]]:
     if not isinstance(story, dict): return [("ERROR", "story", "分镜顶层必须是 JSON 对象")]
     if not isinstance(scenes := story.get("scenes"), list) or not scenes: return [("ERROR", "story", "has no scenes list")]
-    P, g_tbl, total = [], (story.get("table") if isinstance(story.get("table"), dict) else None), 0.0
+    P, g_tbl, total, icons = [], (story.get("table") if isinstance(story.get("table"), dict) else None), 0.0, valid_icon_names()
     err, warn = (lambda w, m: P.append(("ERROR", w, m))), (lambda w, m: P.append(("WARN ", w, m)))
+    [err("story", f'node "{n.get("id", "?")}" has unknown icon "{n["icon"]}"') for n in _ls(story.get("nodes")) if isinstance(n, dict) and n.get("icon") and icons and n["icon"] not in icons]
     for i, sc in enumerate(scenes, 1):
         w = f"scene {i}"
         if not isinstance(sc, dict): err(w, "is not an object"); continue
@@ -112,6 +122,7 @@ def lint(story: dict, vertical: bool = False) -> list[tuple[str, str, str]]:
             if not isinstance(sc.get("html"), str) or not sc["html"].strip(): err(w, "kind is custom but no html")
         elif kind == "diagram":
             ns = [n for n in (sc["nodes"] if isinstance(sc.get("nodes"), list) else _ls(story.get("nodes"))) if isinstance(n, dict) and "id" in n]
+            [err(w, f'node "{n["id"]}" has unknown icon "{n["icon"]}"') for n in ns if n.get("icon") and icons and n["icon"] not in icons and isinstance(sc.get("nodes"), list)]
             nodes, edges, arrows = {n["id"] for n in ns}, [e for e in (sc["edges"] if isinstance(sc.get("edges"), list) else _ls(story.get("edges"))) if isinstance(e, dict)], [a for a in (sc["arrows"] if isinstance(sc.get("arrows"), list) else _ls(story.get("arrows"))) if isinstance(a, dict)]
             eids, aids, d = {e.get("id") for e in edges if e.get("id") is not None}, {a.get("id") for a in arrows if a.get("id") is not None}, _dc(sc.get("d"))
             [err(w, f'{e.get("id", "?")} {end} "{e.get(end)}" not a node id') for e in [*edges, *arrows] for end in ("from", "to") if e.get(end) not in nodes]

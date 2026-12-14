@@ -123,10 +123,10 @@
   1. 对称性：$R(c_1, c_2) = R(c_2, c_1)$；
   2. 自反下界：$R(c, c) = 1$；
   3. 紧有界性：$1 \le R(c_1, c_2) \le 21$，当且仅当 $\{c_1, c_2\} = \{\text{\#000000}, \text{\#FFFFFF}\}$ 时取 21；
-  4. 内置宣纸/墨夜主题均满足 $R(\text{ink}, \text{paper}) \ge 4.5$ 且 $R(\text{accent}, \text{paper}) \ge 3.0$。
+  4. 内置 4 套主题（宣纸 `paper`、墨夜 `night`、青瓷 `celadon`、黛金 `ink-gold`）均满足 $R(\text{ink}, \text{paper}) \ge 4.5$ 且 $R(\text{accent}, \text{paper}) \ge 3.0$。
 - **证明**：线性化映射 $f:[0,1] \to [0,1]$ 严格递增且 $f(0)=0, f(1)=1$；系数 $0.2126 + 0.7152 + 0.0722 = 1$，故相对亮度 $L(c) \in [0, 1]$。由 $L_{\max} \ge L_{\min} \ge 0$ 得：
   $$1 = \frac{L_{\min}+0.05}{L_{\min}+0.05} \le \frac{L_{\max}+0.05}{L_{\min}+0.05} \le \frac{1 + 0.05}{0 + 0.05} = 21$$
-  排序后取比天然保证对称性与自反性。实算宣纸 `ink/paper = 13.1:1, accent/paper = 5.1:1`，墨夜 `ink/paper = 14.4:1, accent/paper = 5.4:1`，全过 WCAG AA。$\blacksquare$
+  排序后取比天然保证对称性与自反性。实算 4 套主题 ink/accent 对比度：宣纸 `13.1:1 / 5.1:1`、墨夜 `14.4:1 / 5.4:1`、青瓷 `13.1:1 / 5.3:1`、黛金 `14.0:1 / 4.1:1`，全过 WCAG AA（`verify_invariants.py` 逐套断言）。$\blacksquare$
 
 ---
 
@@ -142,22 +142,22 @@
 - **形式化规约**：
   1. 任意时长 $d > 0$ 与情绪组合，输出 PCM $y[n]$ 全有限无 `NaN/Inf` 且 $|y[n]| \le 1$；
   2. 侧链压限增益 $g(e) = \max(e / 0.04, 1)^{-0.8}$ 满足 $g(e) \in (0, 1]$，当人声包络 $e \le 0.04$ 时 $g(e) = 1$，当 $e > 0.04$ 时随 $e$ 严格单调递减；
-  3. 两遍响度增益 $\Delta G = \min(-14 - I_{\text{in}},\ -1.5 - \text{TP}_{\text{in}})$ 保证输出真峰严格 $\le -1.5\text{ dBTP}$。
+  3. 两遍响度：先以线性推子把整片推到 $I_{\text{out}} = -15.5\text{ LUFS}$，再由 **5ms 前视限幅器**把稀疏真峰透明压到 $\le -1.5\text{ dBTP}$（不做全局真峰让步，响度不被个别尖峰拉低）；配音片段读入即归一（纯增益、峰值不破 $0.5$、绝不削波）。
 - **原版反例**：
   1. `music.py:64` 当 `dur < 0.61` 且 `echo=True`（如 `calm`）且无额外缓冲时 `k = int(0.61 * sr)` 可能越界导致 `dry[:-k]` 长度不匹配或反切；
   2. 在 `float32` 精度下，扫频 whoosh 窗函数 $\sin(\pi x / x_{-1})^{1.5}$ 在末点 $x = x_{-1}$ 处因 $\sin(\pi_{\text{f32}}) = -8.74 \times 10^{-8} < 0$ 产生 **`NaN`** 并污染整条音轨！
-- **新版证明**：回声叠加显式判断 `0 < kd < n`；窗函数取 `np.maximum(0.0, np.sin(...)) ** 1.5` 保证底数非负；增益 $\Delta G \le -1.5 - \text{TP}_{\text{in}} \implies \text{TP}_{\text{out}} = \text{TP}_{\text{in}} + \Delta G \le -1.5\text{ dBTP}$；末级硬限幅 `np.clip(out, -1.0, 1.0)` 绝对保证 $|y[n]| \le 1$。$\blacksquare$
+- **新版证明**：回声叠加显式判断 `0 < kd < n`；窗函数取 `np.maximum(0.0, np.sin(...)) ** 1.5` 保证底数非负。限幅器把信号按 $b$ 个采样分为块，记块 $j$ 的峰值为 $\text{pk}_j$、需求增益 $r_j = \min(1, c / \text{pk}_j)$（$c$ 为上限），取 $G_j = \min(r_{j-1}, r_j, r_{j+1})$（含一块前视与一块保持），再对 $G$ 做块宽 $b$ 的滑动平均得增益包络 $g[n]$。滑动平均只混合相邻两块的 $G$，而对块 $j$ 内任意采样，$G_{j-1} \le r_j$ 且 $G_j \le r_j$，故 $g[n] \le r_j$，于是块内峰值为 $g[n]\,|x[n]| \le r_j\,\text{pk}_j \le c$。采样点间的过冲由 4× Catmull-Rom 真峰估计复核，超限时整体乘 $c / \text{TP}$，故输出真峰严格 $\le c = 0.84 \approx -1.5\text{ dBTP}$；末级 `np.clip(out, -0.84, 0.84)` 绝对保证 $|y[n]| \le 1$。实测成片 $-15.1 \sim -16.9$ LUFS、真峰 $-1.5 \sim -1.9$ dBTP。$\blacksquare$
 
 ---
 
 ### INV-11：正交无驻点双振子与自适应帧率 G2 动效保证定理
 
-- **形式化定理（本引擎 100x 加速的数学基石）**：
-  1. **正交双振子无驻点定理**：设暖光中心 $p_1(t) = (c_x + a\cos\omega_1 t,\ c_y + b\sin\omega_1 t)$，冷光中心 $p_2(t) = (c_x + a\sin\omega_2 t,\ c_y - b\cos\omega_2 t)$，其中 $a = 0.30 W, b = 0.26 H, \omega_1 = 2\pi/9, \omega_2 = 2\pi/11$。则任意时刻 $t \in \mathbb{R}$，双光斑瞬时速率平方和有严格正下界：
+- **形式化定理（本引擎自适应出帧的数学基石）**：
+  1. **正交双振子无驻点定理**：设暖光中心 $p_1(t) = (c_x + a\cos\omega_1 t,\ c_y + b\sin\omega_1 t)$，冷光中心 $p_2(t) = (c_x + a\sin\omega_2 t,\ c_y - b\cos\omega_2 t)$，其中 $a = 0.24 W, b = 0.20 H, \omega_1 = 2\pi/9, \omega_2 = 2\pi/11$。则任意时刻 $t \in \mathbb{R}$，双光斑瞬时速率平方和有严格正下界：
      $$\|\dot{p}_1(t)\|^2 + \|\dot{p}_2(t)\|^2 \ge \min(a^2, b^2)\cdot(\omega_1^2 + \omega_2^2) > 0$$
      因此**全局不存在任何静止拐点**。
-  2. **自适应帧率 G2 上界定理**：设编码器在 $F = 30\text{ fps}$ 时间轴上按步长 $\Delta_k \le s$（当前 $s = 18$）写入关键更新帧，且每次更新引发的采样灰度 MAD $\ge 0.15$。则在按 $30\text{ fps}$ 重采样展开后，任意相邻两次更新之间至多包含 $s - 1$ 个零差间隔，故：
-     $$\text{longest\_still\_frames} \le s - 1 = 17 < 60 \quad (\text{即 } 0.57\text{ s} \ll 2.0\text{ s})$$
+  2. **自适应帧率 G2 上界定理**：设编码器在 $F = 30\text{ fps}$ 时间轴上按步长 $\Delta_k \le s$（质感档持镜 $s = 6$、极速档 $s = 20$）写入关键更新帧，且每次更新引发的采样灰度 MAD $\ge 0.15$。则在按 $30\text{ fps}$ 重采样展开后，任意相邻两次更新之间至多包含 $s - 1$ 个零差间隔，故：
+     $$\text{longest\_still\_frames} \le s - 1 \ \ (\text{质感档 } 5 \text{ 帧} = 0.17\text{ s},\ \text{极速档 } 19 \text{ 帧} = 0.63\text{ s}) \ll 60 \text{ 帧} = 2.0\text{ s}$$
      从而**从数学上保证 `look.py` G2 闸门必过**。
 - **证明**：
   1. $\|\dot{p}_1(t)\|^2 = \omega_1^2(a^2\sin^2\omega_1 t + b^2\cos^2\omega_1 t) \ge \omega_1^2 \min(a^2, b^2)(\sin^2\omega_1 t + \cos^2\omega_1 t) = \omega_1^2 \min(a^2, b^2)$；同理 $\|\dot{p}_2(t)\|^2 \ge \omega_2^2 \min(a^2, b^2)$。两式相加即得严格正下界。
