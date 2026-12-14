@@ -27,9 +27,9 @@
 
 | 统计口径 | 原版生产代码 | 新版生产代码 | 删减比例 |
 |---|---:|---:|---:|
-| 生产代码总行数（`wc -l`） | **2,217 行**（27 文件） | **1,107 行**（9 文件） | **-50.1%** |
-| 非空行（`non_blank`） | **2,084 行** | **1,036 行** | **-50.3%** |
-| 有效代码行（去注释 `code_only`） | **1,942 行** | **1,029 行** | **-47.0%** |
+| 生产代码总行数（`wc -l`） | **2,217 行**（27 文件） | **1,108 行**（9 文件） | **-50.0%** |
+| 非空行（`non_blank`） | **2,084 行** | **1,037 行** | **-50.2%** |
+| 有效代码行（去注释 `code_only`） | **1,942 行** | **1,030 行** | **-47.0%** |
 | 外部浏览器/JS 运行时依赖 | Chromium + Node + Playwright + GSAP | **0（纯 Python 原生）** | **-100%** |
 
 保留全部 19 项 CLI 子命令与完整功能：`make`、`lint`（21 条规则 / WCAG / 图标名校验 / 一致性）、`stills`（墨迹级版式碰撞）、`look`、`shots`、`reference`、`verify`、`review`、`say`、`narrate`、`story`（含 `--episode`）、`book`（`plan`/`status --write-progress`/`next`）、`batch`（含 `--max-episodes`/`--fast`）、`tts`、`music`、`bgm-pick`、`srt`、`publish`、`snapshot`、`jianying`。
