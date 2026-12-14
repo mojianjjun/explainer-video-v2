@@ -13,7 +13,7 @@ license: MIT
 ## 常用入口
 
 ```bash
-# 1. 分镜或纯解说词 → 横竖双版、封面、图文卡、字幕、发布单、清单、全套闸门
+# 1. 分镜或纯解说词 → 横竖双版、封面、图文卡（满版竖版，不带字幕）、字幕、发布单、清单、全套闸门
 bash scripts/make.sh story.json out --name film --douyin [--big-captions] [--theme paper|night|celadon|ink-gold] [--carousel] [--watermark "@账号"] [--jianying] [--mood calm|warm|bright|tense] [--voice zh-CN-XiaoxiaoNeural] [--bgm track.mp3] [--fast]
 # 等价于：
 python3 -m ev make story.json out --name film --douyin
@@ -25,7 +25,7 @@ python3 -m ev make narration.txt out --name film --douyin
 python3 -m ev book plan 上册.pdf 下册.pdf 季目录/ --title "书名"
 python3 -m ev book status 季目录/
 python3 -m ev book next 季目录/
-python3 -m ev story graph.json claims.json -o story.json --episode 1 --series ../series.json
+python3 -m ev story graph.json claims.json -o story.json --episode 1 --series ../series.json [--template 0|1|2]   # 幕序按集号自动轮换
 python3 -m ev batch 季目录/ --douyin --carousel --max-episodes 3   # 每轮最多 3 集，结束自动刷新 PROGRESS.md
 python3 -m ev book status 季目录/ --write-progress        # 单一事实源进度台账
 
@@ -54,8 +54,8 @@ python3 formal/verify_invariants.py                # 13 条隐含不变量形式
 ## 写作与版式规范
 
 详见 `references/` 目录：
-- `references/storyboard.md`：分镜字段（`@名` 引用、`aliases`、`cast.json`、`voices` 第二声部、`pronounce` 多音字、节点五色、`icon` 67 个 Lucide 图标、`--theme night`、`table`、`custom` 竖排经文与外部插画）。
-- `references/shots.md`：12 个镜头配方卡与垃圾片避坑清单。
+- `references/storyboard.md`：分镜字段（`@名` 引用、`aliases`、`cast.json` 共用角色表、`voices` 第二声部、`pronounce` 多音字、节点五色、**67 个图标名清单**、**4 套主题**、`table`、`custom` 竖排经文与外部插画），以及响度、合规、图文卡与封面的产物说明。
+- `references/shots.md`：12 个镜头配方卡、**按集号轮换的结构配方与钩子句式**、垃圾片避坑清单。
 - `references/extract.md` & `references/book.md`：从原文/整本书拆成一季的流程与版权归属纪律。
 - `references/checklist.md`：出片前后检查清单。
 - `formal/INVARIANTS.md`：全部 13 条隐含不变量的数学规约、证明与原版反例剖析。

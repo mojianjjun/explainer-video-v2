@@ -112,16 +112,44 @@
 
 ## 竖屏
 
-`build.py --vertical` 把同一份分镜排成上下结构：标题、图、右栏内容、字幕。不用改分镜，但要知道：
+`ev make … --douyin`（竖版抖音安全区）把同一份分镜排成上下结构：标题、图、右栏内容、字幕。不用改分镜，但要知道：
 
 - 竖屏标题最多两行，长了会被图压到；超过十六个字就拆短。
 - 竖屏右栏从图的下方开始，内容控制在四行以内，否则会和字幕重叠。
 - 字幕在竖屏里最宽 640 像素，一句超过二十字会折成两三行。
 
+## 主题与图标
+
+- **主题**（`ev make --theme`，或分镜顶层写 `"theme"`）：`paper` 宣纸（默认）、`night` 墨夜、`celadon` 青瓷、`ink-gold` 黛金。四套都过了 WCAG AA；长系列按篇轮换，免得每集一个样子。用了主题就别再写 `bg`/`ink`/`accent`，主题配色会被它们盖掉。
+- **共用角色表**：分镜顶层写 `"cast": "../cast.json"`，把跨集复用的节点（`aliases`、`sub`、`color`、`icon`）放进去，分镜里的 `nodes` 只写 `id`、`x`、`y`、`label` 就能自动合并；角色表只补分镜里没有的键，分镜自带的值优先。
+- **节点图标**：节点写 `"icon": "flame"`，画在圆的上半部。名字只能取下面这份清单（`ev lint` 会拦错），不在清单里的名字渲染时只会静默没有图标：
+
+- **身体与五行**：`heart`、`heart-pulse`、`activity`、`brain`、`bone`、`apple`、`droplet`、`flame`、`leaf`、`mountain`、`wind`
+- **人物与情绪**：`users`、`smile`、`laugh`、`angry`、`frown`
+- **时间与节律**：`clock`、`calendar`、`hourglass`、`bell`、`bed`
+- **自然与气候**：`sun`、`moon`、`cloud`、`cloud-rain`、`waves`、`thermometer`
+- **方向与变化**：`arrow-right`、`trending-up`、`zap`、`target`、`git-branch`、`network`、`layers`、`sparkles`
+- **认知与判断**：`scale`、`lightbulb`、`info`、`circle-alert`、`circle-dot`、`code`、`cpu`、`eye`、`ear`
+- **状态与提醒**：`alert-circle`、`alert-triangle`、`triangle-alert`、`check`、`lock`、`shield`、`shield-check`、`x`
+- **器物与场所**：`book-open`、`database`、`server`、`pill`、`map-pin`、`globe`、`banknote`、`rocket`、`smartphone`、`settings`、`hand`、`message-circle`、`star`、`gem`、`footprints`
+
+## 配音、读音与响度
+
+- **音色优先级**：句子里的 `voice` / `rate` / `pitch` > 音色档案 > 场景 > 全局。`voices` 里的档案名可以随便起（`quote`、`second`），成片与字幕仍按句子原文对齐。
+- **多音字**：内置词典 `assets/pronounce.json` 已收中医高频词（调和、少阳、天癸、任脉、膻中、长夏、金匮、藏象、决渎……）。替换是**单遍最长匹配**，键不会级联：`{"重阳": "虫阳", "虫": "从"}` 念"重阳"得"虫阳"，不会变成"从阳"。分镜里的 `pronounce` 只补这一集特有的词。
+- **响度**：每句配音先归一到 -20 LUFS，整片推到 -15.5 LUFS，真峰限在 -1.5 dBTP 以内。配乐默认比人声低 17 dB、人声出现时最多再压低 8 dB；嫌琴声大小用 `--music-db` 调。
+
+## 合规与发布产物
+
+- 讲健康养生内容时顶层写 `"medical": true`，片尾自动带"中医理论讲解，不构成医疗建议"，发布单也会提示。
+- `publish.txt` 里的"内容由 AI 生成"提示：配音是合成语音，画面是程序生成，发布时按平台要求勾选。
+- `--carousel` 另出一套**图文卡**：满版竖版、不带字幕、带 `--watermark` 水印，直接进小红书 / 公众号图文。竖版视频用的是抖音安全区版式（底部留给字幕和界面），图文卡不用，所以两者构图不同。
+- 封面（`*-cover.png`、`*-vertical-cover.png`）取第一幕：钩子标题放大、底图淡显、片名与出处。联系表（`*.sheet.jpg`）是九宫格缩略图，出片后先看它。
+
 ## 写解说词
 
 - 每句一个意思，句序就是画面变化的顺序。
 - **`@名` 点亮节点**：写 `@生气 的时候，想一件 @难过 的事`，`@` 会去掉，"生气""难过"成为字幕关键词，对应的节点（怒、悲）在这一拍亮起。节点写 `aliases`（别名），任何一个叫法都认；`@` 到不存在的名字会提示。
-- **每句话至少一个画面事件**：一句解说在说的时候，画面上要有东西在动——右栏一块字滑入、一个节点亮、镜头推一下。没有事件的句子，在成片里就是一段静止（`look.py` 会把它量出来）。文字场景尤其：别把 term 和 lead 都放在开头。
+- **每句话至少一个画面事件**：一句解说在说的时候，画面上要有东西在动——右栏一块字滑入、一个节点亮、镜头推一下。没有事件的句子，在成片里就是一段静止（`ev look` 会把它量出来）。文字场景尤其：别把 term 和 lead 都放在开头。
 - 并列的名词放在一句里逐个念（"木生火，火生土……"），配合 `anim` 逐条画线。
 - 两句一个场景最稳：第一句给关系（高亮来源），第二句给结论（箭头指向、名称出现）。

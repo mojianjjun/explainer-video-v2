@@ -62,8 +62,8 @@ def geom_edge(a: dict, b: dict, R: float = 48.0, curve: float = 0.0, head: float
     g0 = ((R + 40.0) / uy if (a.get("sub") and uy > 0.65) else R + 10.0)  # 带副标的节点向下方出边：起点纵向锚定在副标下沿以下 12 个单位（约 16px，沿边方向换算距离）
     g1 = R + head + (24.0 if (b.get("sub") and uy < -0.65) else 0.0)
     if g0 + g1 >= dist * 0.92: k = (dist * 0.85) / max(g0 + g1, 1e-6); g0, g1 = g0 * k, g1 * k
-    sx, sy, ex, ey = a["x"] + ux * g0, a["y"] + uy * g0, b["x"] - ux * g1, b["y"] - uy * g1; cx, cy = (sx + ex) / 2 - uy * curve, (sy + ey) / 2 + ux * curve
-    return {"s": (sx, sy), "c": (cx, cy), "e": (ex, ey), "m": ((sx + 2 * cx + ex) / 4, (sy + 2 * cy + ey) / 4), "degenerate": False}
+    sx, sy, ex, ey = a["x"] + ux * g0, a["y"] + uy * g0, b["x"] - ux * g1, b["y"] - uy * g1; cx, cy = (sx + ex) / 2 - uy * curve, (sy + ey) / 2 + ux * curve; sd = 1.0 if curve >= 0 else -1.0
+    return {"s": (sx, sy), "c": (cx, cy), "e": (ex, ey), "m": ((sx + 2 * cx + ex) / 4 - 13 * uy * sd, (sy + 2 * cy + ey) / 4 + 13 * ux * sd), "degenerate": False}  # 标签锚点沿法线外移 13 个单位，且始终在连线弯曲的外侧：不再被线夹住
 
 def sample_quad(s, c, e, frac: float = 1.0, steps: int = 28) -> list[tuple[float, float]]:
     if (frac := max(0.0, min(1.0, float(frac)))) <= 0.0: return []
@@ -115,6 +115,12 @@ def _load_icons() -> dict[str, list[np.ndarray]]:
             rx0, ry0, rw, rh = ga("x"), ga("y"), ga("width"), ga("height"); polys.append(np.array([[rx0, ry0], [rx0 + rw, ry0], [rx0 + rw, ry0 + rh], [rx0, ry0 + rh], [rx0, ry0]], dtype=np.float32))
         _ICON_CACHE[name] = polys
     return _ICON_CACHE
+
+def tile_sheet(tiles: list[np.ndarray], labels: list[str], cols: int = 3) -> np.ndarray:  # 联系表：每格左上角打时间标签（ev shots 与出片内联联系表共用）
+    th, tw = tiles[0].shape[:2]; cv_s = np.full((((len(tiles) + cols - 1) // cols) * th, cols * tw, 3), 255, dtype=np.uint8)
+    for k, (im, lb) in enumerate(zip(tiles, labels)):
+        cv2.rectangle(im, (6, 6), (72, 36), (255, 255, 255), -1); cv2.putText(im, lb, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 220), 2, cv2.LINE_AA); r, c = divmod(k, cols); cv_s[r * th:(r + 1) * th, c * tw:(c + 1) * tw] = im
+    return cv_s
 
 def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_w: float, balance: bool = False) -> list[str]:
     """中文避头标点折行；balance=True 时对两行字幕均衡切分，彻底消灭孤词尾行。"""
@@ -178,7 +184,7 @@ class DeckRenderer:
         d = st["d"]; focus = [nid for nid in (d.get("focus") or []) if nid in by] if not is_ghost else []
         seen = [by[i] for i in focus] if focus else (nodes if (is_ghost or d.get("skeleton") or not st["sn"]) else [n for n in nodes if n["id"] in st["sn"]])
         tx, ty, k = fit_nodes(cfg, seen or nodes, whole=True if is_ghost else (False if focus else bool(d.get("skeleton"))))
-        sx, sy = fw / W0, fh / H0; rs, am = k * min(sx, sy), (0.17 if is_ghost else 1.0)
+        sx, sy = fw / W0, fh / H0; rs, am = k * min(sx, sy), (0.26 if is_ghost else 1.0)
         px = lambda x, y: ((fx + (tx + k * x) * sx) * S, (fy + (ty + k * y) * sy) * S)
         lg = lambda x, y: (fx + (tx + k * x) * sx, fy + (ty + k * y) * sy)
         spts = lambda pts: np.round(np.array(pts, dtype=np.float32) * 16.0).astype(np.int32)
@@ -206,7 +212,7 @@ class DeckRenderer:
         # 节点圆 + 67 Lucide 矢量图标（OpenCV 亚像素抗锯齿）
         for n in nodes:
             nid = n["id"]
-            if is_ghost: na, is_hl, is_fl = 0.17, False, False
+            if is_ghost: na, is_hl, is_fl = 0.26, False, False
             else:
                 vr = not st["sn"] or nid in st["sn"]
                 if (not vr and not d.get("skeleton")) or (focus and nid not in focus): continue
@@ -237,7 +243,7 @@ class DeckRenderer:
         arr = np.full((RH, RW, 3), self.rgb["paper"], dtype=np.uint8); img = Image.fromarray(arr); draw = ImageDraw.Draw(img, "RGBA"); boxes = []
         px, py = geo["pad"]; cur_y, kicker = py, (sc.get("kicker") if "kicker" in sc else self.story.get("kicker", ""))
         if kicker: fk = _font(int(18 * S), False, False); draw.text((px * S, cur_y * S), str(kicker), fill=self.rgb["dim"], font=fk); boxes.append((px, cur_y, px + _tl(draw, str(kicker), fk) / S, cur_y + 20, f'.kicker «{str(kicker)[:10]}»', -1)); cur_y += 32
-        tfs = 64 if cover else 44; ft = _font(int(tfs * S), True, True); tt = re.sub(r"([，：])", r"\1\n", str(sc.get("title", "")), count=1) if cover else str(sc.get("title", "")); ty, mw = cur_y, 0.0
+        tfs = 76 if cover else 44; ft = _font(int(tfs * S), True, True); tt = re.sub(r"([，：])", r"\1\n", str(sc.get("title", "")), count=1) if cover else str(sc.get("title", "")); ty, mw = cur_y, 0.0
         for ln in _wrap(draw, tt, ft, (self.LW - 2 * px) * S, balance=not cover): draw.text((px * S, ty * S), ln, fill=self.rgb["ink"], font=ft); mw = max(mw, _tl(draw, ln, ft) / S); ty += tfs * 1.22
         boxes.append((px, cur_y, px + mw, ty, f'h2 «{tt[:10]}»', -1)); fx, fy, fw, fh = geo["fig"]; cx, col_y, cw = geo["col"]
         if cover and self.vertical and ty + 24 > fy: fy = ty + 24; col_y = max(col_y, fy + fh + 24)
@@ -339,12 +345,15 @@ class DeckRenderer:
     def _sc_last(self, i: int):
         say = [x] if isinstance(x := self.story["scenes"][i].get("say"), str) else (x or []); return len(say), ((say[-1]["text"] if isinstance(say[-1], dict) else say[-1]) if say else ""), ((say[-1].get("kw") if isinstance(say[-1], dict) else []) if say else [])
 
-    def render_stills(self, out_dir: pathlib.Path, clean: bool = False, watermark: str = "", hi_res: bool = True) -> list[str]:
+    def render_stills(self, out_dir: pathlib.Path, clean: bool = False, watermark: str = "") -> list[str]:
         out_dir.mkdir(parents=True, exist_ok=True); warns = []
         for i in range(len(self.story["scenes"])):
-            nb, lt, lk = self._sc_last(i); rgb, boxes = self.render_state_image(i, nb, lt, lk, clean=clean, watermark=watermark, as_rgb=True, native=True, scale_ov=1.5 if hi_res else None)
+            nb, lt, lk = self._sc_last(i); rgb, boxes = self.render_state_image(i, nb, lt, lk, clean=clean, watermark=watermark, as_rgb=True, native=True, scale_ov=1.5)
             warns += [f"scene {i + 1}: {w}" for w in layout_overlaps(boxes)]; imwrite_utf8(out_dir / f"scene-{i + 1:02d}.png", rgb, is_rgb=True)
         return warns
+
+    def render_posters(self, out_dir: pathlib.Path, watermark: str = "") -> list[str]:  # 图文卡：满版竖版版式（不预留抖音字幕安全区），共用本主题配色
+        r = DeckRenderer(self.story, True, False, False, "", self.base_dir, max(1.5, self.S)); r.pal, r.rgb = self.pal, self.rgb; return r.render_stills(out_dir, True, watermark)
 
     def render_cover(self, out_path: pathlib.Path): imwrite_utf8(out_path, self.render_state_image(0, self._sc_last(0)[0], cover=True, as_rgb=True, native=True, scale_ov=max(1.5, self.S))[0], is_rgb=True)
 
@@ -372,7 +381,7 @@ class DeckRenderer:
             im_p = Image.fromarray(pa); self._paint_dia_texts(ImageDraw.Draw(im_p, "RGBA"), dtx, 1.5); py = cv2.cvtColor(np.asarray(im_p), cv2.COLOR_RGB2YUV_I420)
             return py[:ph_p], py[ph_p:ph_p + ph_p // 4].reshape(ph_p // 2, pw_p // 2), py[ph_p + ph_p // 4:].reshape(ph_p // 2, pw_p // 2)
         bg = ThreadPoolExecutor(max_workers=max(2, workers)); cov_f = bg.submit(self.render_cover, cover_path) if cover_path else None
-        car_f = bg.submit(lambda: (self.render_stills(carousel_dir, True, watermark, hi_res=self.S > 1.0), [p.replace(carousel_dir / f"{i:02d}.png") for i, p in enumerate(sorted(carousel_dir.glob("scene-*.png")), 1)])) if carousel_dir else None
+        car_f = bg.submit(lambda: (self.render_posters(carousel_dir, watermark), [p.replace(carousel_dir / f"{i:02d}.png") for i, p in enumerate(sorted(carousel_dir.glob("scene-*.png")), 1)])) if carousel_dir else None
         st_futs, dia_cues = [bg.submit(build_st, it) for it in uniq_st.items()], {ci for ci, c in enumerate(cues) if (new_e[ci] or new_n[ci]) and self.story["scenes"][c["scene"]].get("kind") == "diagram"}
         state_yuv, state_thumb, state_tb, stills_warns, wr_f = {}, {}, {}, [], []
         for f_s in st_futs:
@@ -390,8 +399,8 @@ class DeckRenderer:
             while ci + 1 < len(ct) and ct[ci + 1] <= t_l: ci += 1
             pts_list.append((n_total - 1, ci, t_l - ct[ci]))
         patch_f = {(c_i, p_i): bg.submit(draw_anim_patch, c_i, dt, p_i / fps) for p_i, c_i, dt in pts_list if dt < anim_win and c_i in dia_cues}  # 动画补丁与编码并行预绘
-        tx0, ty0, ty1, cx0, cy0, cx1 = int(geo["pad"][0] * 1.5) & ~1, int(geo["pad"][1] * 1.5) & ~1, int((geo["pad"][1] + 130) * 1.5) & ~1, int(geo["col"][0] * 1.5) & ~1, int(geo["col"][1] * 1.5) & ~1, min(self.W, int((geo["col"][0] + geo["col"][2]) * 1.5) & ~1)
-        cy1, vbuf, grays, lkey, p1, p2 = min(self.H - int(110 * 1.5), int((geo["col"][1] + 440) * 1.5)) & ~1, io.BytesIO(), [], None, None, None
+        tx0, ty0, ty1, cx0, cy0, cx1, cy1 = int(geo["pad"][0] * 1.5) & ~1, int(geo["pad"][1] * 1.5) & ~1, int((geo["pad"][1] + 130) * 1.5) & ~1, int(geo["col"][0] * 1.5) & ~1, int(geo["col"][1] * 1.5) & ~1, min(self.W, int((geo["col"][0] + geo["col"][2]) * 1.5) & ~1), min(self.H - int(110 * 1.5), int((geo["col"][1] + 440) * 1.5)) & ~1
+        vbuf, grays, lkey, p1, p2 = io.BytesIO(), [], None, None, None
         with av.open(vbuf, mode="w", format="matroska") as vc:
             vs = vc.add_stream("libx264", rate=fps); vs.width, vs.height, vs.pix_fmt, vs.time_base = self.W, self.H, "yuv420p", Fraction(1, fps)
             vs.options = {"preset": "ultrafast", "crf": "20", "threads": str(workers), "rc-lookahead": "0", "sync-lookahead": "0", "aq-mode": "0", "scenecut": "0", "x264-params": "cabac=0:ref=1:deblock=0,0:analyse=none:me=dia:subme=0:trellis=0"}
@@ -425,12 +434,7 @@ class DeckRenderer:
             ovs = out_c.add_stream_from_template(vin.streams.video[0]); ain = av.open(io.BytesIO(ab[0]), mode="r", format=ab[1]) if ab is not None else None; oas = out_c.add_stream_from_template(ain.streams.audio[0]) if ain is not None else None
             [out_c.mux(setattr(pkt, "stream", ovs) or pkt) for pkt in vin.demux(vin.streams.video[0]) if pkt.dts is not None]
             if ain is not None and oas is not None: [out_c.mux(setattr(pkt, "stream", oas) or pkt) for pkt in ain.demux(ain.streams.audio[0]) if pkt.dts is not None]; ain.close()
-        if sheet_path is not None:
-            cv_s = np.full((((sheet_n + sheet_cols - 1) // sheet_cols) * th_s, sheet_cols * tw_s, 3), 255, dtype=np.uint8)
-            for k_s in range(sheet_n):
-                ts = total_dur * (k_s + 0.5) / sheet_n; ch = next((c for c in reversed(cues) if c["t"] <= ts), cues[0]); th = state_thumb[(ch["scene"], ch["beat"])].copy()
-                cv2.rectangle(th, (6, 6), (72, 36), (255, 255, 255), -1); cv2.putText(th, f"{ts:.0f}s", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 220), 2, cv2.LINE_AA); r_s, c_s = divmod(k_s, sheet_cols); cv_s[r_s * th_s:(r_s + 1) * th_s, c_s * tw_s:(c_s + 1) * tw_s] = th
-            imwrite_utf8(sheet_path, cv_s, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        if sheet_path is not None: imwrite_utf8(sheet_path, tile_sheet([state_thumb[(ch["scene"], ch["beat"])].copy() for ts in [total_dur * (k + 0.5) / sheet_n for k in range(sheet_n)] for ch in [next((c for c in reversed(cues) if c["t"] <= ts), cues[0])]], [f"{total_dur * (k + 0.5) / sheet_n:.0f}s" for k in range(sheet_n)], sheet_cols), [cv2.IMWRITE_JPEG_QUALITY, 88])
         [wf.result() for wf in wr_f]; (cov_f.result() if cov_f else None); (car_f.result() if car_f else None); bg.shutdown(wait=True)
         fg = np.empty((n_total, *grays[0][1].shape), dtype=np.int16)
         for idx_g, (p0, g0) in enumerate(grays): fg[p0:(grays[idx_g + 1][0] if idx_g + 1 < len(grays) else n_total)] = g0

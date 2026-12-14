@@ -91,7 +91,6 @@ def lint(story: dict, vertical: bool = False) -> list[tuple[str, str, str]]:
     if not isinstance(scenes := story.get("scenes"), list) or not scenes: return [("ERROR", "story", "has no scenes list")]
     P, g_tbl, total, icons = [], (story.get("table") if isinstance(story.get("table"), dict) else None), 0.0, valid_icon_names()
     err, warn = (lambda w, m: P.append(("ERROR", w, m))), (lambda w, m: P.append(("WARN ", w, m)))
-    [err("story", f'node "{n.get("id", "?")}" has unknown icon "{n["icon"]}"') for n in _ls(story.get("nodes")) if isinstance(n, dict) and n.get("icon") and icons and n["icon"] not in icons]
     for i, sc in enumerate(scenes, 1):
         w = f"scene {i}"
         if not isinstance(sc, dict): err(w, "is not an object"); continue
@@ -122,7 +121,7 @@ def lint(story: dict, vertical: bool = False) -> list[tuple[str, str, str]]:
             if not isinstance(sc.get("html"), str) or not sc["html"].strip(): err(w, "kind is custom but no html")
         elif kind == "diagram":
             ns = [n for n in (sc["nodes"] if isinstance(sc.get("nodes"), list) else _ls(story.get("nodes"))) if isinstance(n, dict) and "id" in n]
-            [err(w, f'node "{n["id"]}" has unknown icon "{n["icon"]}"') for n in ns if n.get("icon") and icons and n["icon"] not in icons and isinstance(sc.get("nodes"), list)]
+            [err(w, f'node "{n["id"]}" has unknown icon "{n["icon"]}"') for n in ns if n.get("icon") and icons and n["icon"] not in icons]
             nodes, edges, arrows = {n["id"] for n in ns}, [e for e in (sc["edges"] if isinstance(sc.get("edges"), list) else _ls(story.get("edges"))) if isinstance(e, dict)], [a for a in (sc["arrows"] if isinstance(sc.get("arrows"), list) else _ls(story.get("arrows"))) if isinstance(a, dict)]
             eids, aids, d = {e.get("id") for e in edges if e.get("id") is not None}, {a.get("id") for a in arrows if a.get("id") is not None}, _dc(sc.get("d"))
             [err(w, f'{e.get("id", "?")} {end} "{e.get(end)}" not a node id') for e in [*edges, *arrows] for end in ("from", "to") if e.get(end) not in nodes]
@@ -172,7 +171,7 @@ def narrate_text(text: str, title: str = "", kicker: str = "") -> dict:
         scenes.append({"kicker": kicker, "title": hook if i == 0 else (sents[0][:14] if len(sents[0]) > 16 else sents[0].rstrip("。！？")), "say": sents, "panel": [{"t": "lead", "text": s.rstrip("。！？")[:12], "b": k + 1} for k, s in enumerate(sents[1:])] if len(sents) > 1 else [], **({"hold": 1.2} if i == len(paras) - 1 else {})})
     return {"title": hook, "kicker": kicker, "scenes": scenes}
 
-def scaffold_story(G: dict, C: dict, episode: int | None = None, series: dict | None = None) -> dict:
+def scaffold_story(G: dict, C: dict, episode: int | None = None, series: dict | None = None, template: int | None = None) -> dict:
     G = copy.deepcopy(G); ids, eids = {n["id"] for n in G.get("nodes", [])}, {e["id"] for e in G.get("edges", [])}
     if probs := [*(f'edge {e.get("id")} {end} not node' for e in G.get("edges", []) for end in ("from", "to") if e.get(end) not in ids), *(f'edge {e.get("id")} bad type' for e in G.get("edges", []) if e.get("type") not in EDGE_STYLE), *(f'edge {e.get("id")} no claim' for e in G.get("edges", []) if e.get("claim") and e["claim"] not in C), *(f'{k} no claim' for k in ("headline", "map", "takeaway") if G.get(k) and G[k] not in C), *(f'order {eid} missing' for eid in G.get("order", []) if eid not in eids)]: raise ValueError("\n".join("ERROR " + p for p in probs))
     nodes = G["nodes"]
@@ -180,6 +179,8 @@ def scaffold_story(G: dict, C: dict, episode: int | None = None, series: dict | 
     N, E, say_of, nm = {n["id"]: n for n in nodes}, {e["id"]: e for e in G["edges"]}, (lambda cid: C[cid].get("say") or [C[cid]["text"]]), (lambda n: f'{n["label"]}（{n["sub"]}）' if (n.get("sub") or "").strip() else n["label"])
     order, ch, cm, ct = G.get("order") or [e["id"] for e in G["edges"]], C[G["headline"]], C[G["map"]], C[G["takeaway"]]
     scenes = [{"kicker": "", "title": ch["title"], "ghost": True, "say": say_of(G["headline"]), "panel": ch.get("panel") or [{"t": "term", "text": G["title"]}, {"t": "note", "text": G.get("kicker", ""), "b": 2}]}, {"kind": "diagram", "kicker": "先认位置", "title": cm["title"], "say": say_of(G["map"]), "d": {"base": "dim", "skeleton": True, "stagger": 0.2, "highlight": [{"nodes": [n["id"] for n in nodes], "b": 1}]}, "panel": cm.get("panel") or [{"t": "lead", "text": "　".join((n["sub"].split("·")[-1] + n["label"]) if (n.get("sub") or "").strip() else n["label"] for n in nodes)}]}, *[{"kind": "diagram", "kicker": "", "title": C[E[eid]["claim"]]["title"], "say": say_of(E[eid]["claim"]), "d": {"base": "dim", "focus": [E[eid]["from"], E[eid]["to"]], "highlight": [{"nodes": [E[eid]["from"]], "edges": [eid], "b": 1}], "fill": [{"nodes": [E[eid]["to"]], "b": 2}]}, "panel": C[E[eid]["claim"]].get("panel") or [{"t": "term", "text": C[E[eid]["claim"]].get("term", C[E[eid]["claim"]]["title"])}, {"t": "rel", "text": f"{nm(N[E[eid]['from']])} → {nm(N[E[eid]['to']])}\n{E[eid].get('note') or TYPES_CN.get(E[eid]['type'], '')}"}, *([{"t": "note", "text": C[E[eid]["claim"]]["action"], "b": 2}] if C[E[eid]["claim"]].get("action") else [])]} for eid in order[:10]], {"title": ct["title"], "ghost": True, "say": say_of(G["takeaway"]), "hold": 1.4, "panel": [{"t": "lead", "text": ct.get("lead", G["title"])}, {"t": "note", "text": "\n".join([G["source"]] + (["中医理论讲解，不构成医疗建议"] if G.get("medical") else [])), "b": 2}]}]
+    tpl = (episode or 0) % 3 if template is None else template  # 结构模板按集号轮换：0 先认位置再逐条关系；1 先给一条关系再认位置；2 讲完再回顾全图
+    scenes = [scenes[0], scenes[2], scenes[1], *scenes[3:-1], scenes[-1]] if tpl == 1 else ([scenes[0], *scenes[2:-1], scenes[1], scenes[-1]] if tpl == 2 else scenes)
     edges = [{"id": e["id"], "from": e["from"], "to": e["to"], "kind": EDGE_STYLE[e["type"]][0], **({"flow": True} if EDGE_STYLE[e["type"]][1] else {}), **({"curve": e["curve"]} if "curve" in e else {})} for e in G["edges"]]
     if len(thin := [e for e in edges if e["kind"] == "thin"]) >= 5: [e.setdefault("curve", 60 if k % 2 == 0 else -60) for k, e in enumerate(thin)]
     story = {"title": G["title"], "kicker": G.get("kicker", ""), "width": 640, "height": 640, "edges": edges, "scenes": scenes, "nodes": [{k: n[k] for k in ("id", "x", "y", "label", "sub", "aliases", "color", "icon") if k in n and (k != "sub" or (n["sub"] or "").strip())} for n in nodes]}

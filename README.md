@@ -2,7 +2,7 @@
 
 [![测试与形式化验证](https://github.com/mojianjjun/explainer-video/actions/workflows/test.yml/badge.svg)](https://github.com/mojianjjun/explainer-video/actions/workflows/test.yml)
 
-**把一份分镜 JSON（或一段纯解说词）变成配音、带字幕、有动画的 16:9 与 9:16 讲解视频——纯原生确定性渲染引擎：极速档比原版浏览器截图快约 100 倍，默认质感档以约 50–65 倍的速度交付 15fps 抗锯齿动画、44.1kHz 立体声高保真音轨与 1080p 封面/图文卡；生产代码删减一半，并附带 28 条历史/新发现 Bug 的属性测试（PBT）与 13 条隐含不变量的形式化证明。**
+**把一份分镜 JSON（或一段纯解说词）变成配音、带字幕、有动画的 16:9 与 9:16 讲解视频——纯原生确定性渲染引擎：极速档比原版浏览器截图快约 100 倍，默认质感档以约 50–65 倍的速度交付 15fps 抗锯齿动画、44.1kHz 立体声高保真音轨与 1080p 封面/图文卡；生产代码删减一半，并附带 28 条历史/新发现 Bug 的属性测试（PBT）、16 张金帧对照与 13 条隐含不变量的形式化证明。**
 
 **Turn a storyboard JSON (or plain narration) into 16:9 and 9:16 animated explainer MP4s with voice, captions, ducked music, 1080p covers, picture posts, SRT, JianYing drafts, and automated quality gates — a native deterministic engine with a `--fast` tier (~100x) and a default quality tier (~50–65x: 15fps anti-aliased motion, 44.1kHz stereo AAC, 1080p stills), 50% less production code, property-based tests and formal invariant proofs.**
 
@@ -27,9 +27,9 @@
 
 | 统计口径 | 原版生产代码 | 新版生产代码 | 删减比例 |
 |---|---:|---:|---:|
-| 生产代码总行数（`wc -l`） | **2,217 行**（27 文件） | **1,106 行**（9 文件） | **-50.1%** |
-| 非空行（`non_blank`） | **2,084 行** | **1,038 行** | **-50.2%** |
-| 有效代码行（去注释 `code_only`） | **1,942 行** | **1,031 行** | **-46.9%** |
+| 生产代码总行数（`wc -l`） | **2,217 行**（27 文件） | **1,107 行**（9 文件） | **-50.1%** |
+| 非空行（`non_blank`） | **2,084 行** | **1,036 行** | **-50.3%** |
+| 有效代码行（去注释 `code_only`） | **1,942 行** | **1,029 行** | **-47.0%** |
 | 外部浏览器/JS 运行时依赖 | Chromium + Node + Playwright + GSAP | **0（纯 Python 原生）** | **-100%** |
 
 保留全部 19 项 CLI 子命令与完整功能：`make`、`lint`（21 条规则 / WCAG / 图标名校验 / 一致性）、`stills`（墨迹级版式碰撞）、`look`、`shots`、`reference`、`verify`、`review`、`say`、`narrate`、`story`（含 `--episode`）、`book`（`plan`/`status --write-progress`/`next`）、`batch`（含 `--max-episodes`/`--fast`）、`tts`、`music`、`bgm-pick`、`srt`、`publish`、`snapshot`、`jianying`。
@@ -48,6 +48,22 @@
 | 词典 | 内置中医高频多音字/生僻字词典（`调和/少阳/天癸/膻中/长夏…`） | 44/45 集重复手写 `pronounce` |
 | 工程 | `lint` 校验 `icon` 名称；`ev book status --write-progress` 由磁盘实况生成进度台账；`batch --max-episodes` 限流 | 拼错图标名静默无图、台账漏记成片集、5 路并发打穿上游额度 |
 
+### 2.2 第二轮审片后落地的 9 项内容与工程升级
+
+第二轮审片先用成片抽帧抓到了上一轮升级带进来的三处画面回归（分句起始闪亮条、首帧标题切字、高亮粗线顶到副标），已修复并重渲全季；随后落地：
+
+| 类别 | 升级内容 | 修复的真实问题 |
+|---|---|---|
+| 配乐 | 默认电平 -20 → -17 dB，人声下压低封顶 8 dB | 琴声被压到 -40 dB，等于没有配乐 |
+| 图文卡 | `--carousel` 改用满版竖版版式 | 沿用抖音安全区版式，底部空白 29–37% |
+| 封面 | 钩子标题 64 → 76px | 缩略图上不够醒目 |
+| 开场底图 | 淡显节点不透明度 17% → 26% | 手机上几乎看不见 |
+| 结构 | `ev story` 三种幕序按集号轮换（`--template` 可指定）；`references/shots.md` 增补结构配方与钩子句式轮换 | 45 集里 26 集共用同一套幕序 |
+| 文档 | `references/storyboard.md` 补 67 个图标名清单、4 套主题、共用的角色表、配音响度、合规与发布产物；加一致性测试 | 技能说明写着“详见参考文档”，文档里却没有这些内容 |
+| 命令行 | 20 个子命令各配一句中文说明 | `ev --help` 只列出命令名 |
+| 连线标签 | 标签沿法线外移，且始终落在连线弯曲的外侧 | “生”“行”这类标签被高亮粗线夹住 |
+| 回归 | 16 张金帧（4 主题 × 横竖 × 图/表/自写画面 + 动画中途帧）按最差分块对照；像素级动效回归；7 条内容升级回归 | 三处画面回归都是靠人眼抓到的 |
+
 ---
 
 ## 快速开始
@@ -65,7 +81,7 @@ python3 -m ev make assets/examples/hello.json out --name hello --silent --no-ver
 # 4. 质感档可选主题：--theme paper|night|celadon|ink-gold；批量预览加 --fast
 python3 -m ev book status 季目录/ --write-progress   # 由磁盘成片实况自动生成 PROGRESS.md
 
-# 5. 运行全部测试（38 条：28 条 Bug 属性测试 + 4 条升级属性 + 功能等价 + 版式闸门；另 13 条形式化不变量）
+# 5. 运行全部测试（49 条：33 条属性测试 + 6 条功能等价与版式闸门 + 7 条内容升级回归 + 3 条金帧对照；另 13 条形式化不变量）
 python3 -m unittest discover -s tests -v
 python3 formal/verify_invariants.py
 ```

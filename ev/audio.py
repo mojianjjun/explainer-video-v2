@@ -97,7 +97,10 @@ def synth_music(dur: float, mood: str = "warm", seed: int = 7, tempo: float | No
         dry = mix.copy(); [mix.__setitem__((slice(None), slice(kd, None)), mix[:, kd:] + dry[:, :n - kd] * g) for d, g in ((0.19, 0.30), (0.37, 0.20), (0.61, 0.12)) if 0 < (kd := int(d * sr)) < n]
     mix *= fade[None, :]; return (mix / (float(np.max(np.abs(mix))) or 1.0) * 0.7).astype(np.float32)
 
-def mix_audio(voice_pcm: np.ndarray | None, cues: list[dict], dur: float, bgm_path: str | None = None, mood: str | None = None, no_music: bool = False, no_sfx: bool = False, music_db: float = -20.0, sr: int = SR) -> tuple[np.ndarray, float]:
+def duck_gain(env: np.ndarray) -> np.ndarray:  # 侧链压低：人声包络每高 10 dB 配乐退 8 dB，且最深只退 8 dB——人声下琴声变轻但不会消失
+    return np.maximum(np.maximum(env / 0.04, 1.0) ** (-0.8), 0.398)
+
+def mix_audio(voice_pcm: np.ndarray | None, cues: list[dict], dur: float, bgm_path: str | None = None, mood: str | None = None, no_music: bool = False, no_sfx: bool = False, music_db: float = -17.0, sr: int = SR) -> tuple[np.ndarray, float]:
     n = max(1, int(round(max(0.05, dur) * sr))); vo = np.zeros(n, dtype=np.float32)
     if voice_pcm is not None: v0 = np.asarray(voice_pcm, dtype=np.float32); v0 = v0.mean(axis=0) if v0.ndim == 2 else v0; vo[:min(n, len(v0))] = v0[:min(n, len(v0))]
     out = np.stack([vo, vo], axis=0)
@@ -111,7 +114,7 @@ def mix_audio(voice_pcm: np.ndarray | None, cues: list[dict], dur: float, bgm_pa
             mus = np.tile(mus, (1, (n + mus.shape[1] - 1) // mus.shape[1]))[:, :n] if mus.shape[1] < n else mus[:, :n]
             t, fd1, fd2, blk = np.arange(n, dtype=np.float32) / sr, max(1e-3, min(1.5, dur * 0.4)), max(1e-3, min(2.5, dur * 0.4)), max(1, int(0.02 * sr)); nb = (n + blk - 1) // blk
             env = _lp(np.sqrt(np.pad(vo * vo, (0, nb * blk - n)).reshape(nb, blk).mean(axis=1)), 0.25)
-            out += mus * (np.minimum(1.0, t / fd1) * np.minimum(1.0, np.maximum(0.0, (dur - t) / fd2)) * float(10.0 ** (music_db / 20.0)) * np.repeat(np.maximum(env / 0.04, 1.0) ** (-0.8), blk)[:n])[None, :]
+            out += mus * (np.minimum(1.0, t / fd1) * np.minimum(1.0, np.maximum(0.0, (dur - t) / fd2)) * float(10.0 ** (music_db / 20.0)) * np.repeat(duck_gain(env), blk)[:n])[None, :]
     if not no_sfx:
         sfx, starts, rng = np.zeros(n, dtype=np.float32), sorted({float(c["t"]) for c in cues if c.get("beat", 0) == 0}), np.random.default_rng(7)
         for k, t0 in enumerate(starts):

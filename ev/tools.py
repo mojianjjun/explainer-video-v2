@@ -4,7 +4,7 @@ import base64, difflib, json, os, pathlib, re, shutil, urllib.request
 import av, cv2, numpy as np
 from .audio import decode_audio
 from .core import dump_json, load_json
-from .render import imwrite_utf8
+from .render import imwrite_utf8, tile_sheet
 
 TOC_LINE, ORD, SKIP_TOC, HDR = re.compile(r"^\s*(.+?)\s*[.…·\-—＿]{3,}\s*(\d+)\s*$"), re.compile(r"^第\s*([零一二三四五六七八九十百\d]+)\s*(篇|章|节|讲|回|部分|卷|课)"), re.compile(r"^(前言|序言|自序|序|目录|附录|索引|后记|结语|参考文献|致谢|出版说明)"), re.compile(r"第\s*((?:\d\s*){1,4})\s*页")
 
@@ -20,14 +20,13 @@ def analyze_video_motion(path: str | os.PathLike, fps: int = 30, flat_thresh: fl
     for f in range(n):
         while j + 1 < len(dec) and dec[j + 1][0] <= f / fps + 1e-6: j += 1
         grid[f] = dec[j][1]
-    if n <= 1: return {**empty, "frames": n, "dur": n / fps, "shots": np.array([n / fps])}
     d = np.abs(grid[1:] - grid[:-1]).mean(axis=(1, 2)); flat = d < flat_thresh; cuts = np.where(d > 8.0)[0]
     shots = np.diff(np.concatenate([[0], cuts + 1, [n]])) / fps; peaks = [i for i in range(1, len(d) - 1) if d[i] > 1.0 and d[i] >= d[i - 1] and d[i] >= d[i + 1] and all(abs(i - int(c)) > 3 for c in cuts)]
     cur = best = best_at = 0
     for i, x in enumerate(flat):
         cur = cur + 1 if x else 0
         if cur > best: best, best_at = cur, i - cur + 1
-    return {"frames": n, "dur": n / fps, "moving_pct": float(100 * (1 - flat.mean())), "median_change": float(np.median(d)), "cuts": int(len(cuts)), "shots": shots, "events": len(peaks), "longest_still_frames": int(best), "longest_still_s": best / fps, "longest_at_s": best_at / fps}
+    return {"frames": n, "dur": n / fps, "moving_pct": float(100 * (1 - flat.mean())) if len(flat) else 0.0, "median_change": float(np.median(d)) if len(d) else 0.0, "cuts": int(len(cuts)), "shots": shots, "events": len(peaks), "longest_still_frames": int(best), "longest_still_s": best / fps, "longest_at_s": best_at / fps}
 
 def contact_sheet(mp4_path: str | os.PathLike, out_path: str | os.PathLike, times: list[float] | None = None, n: int | None = None, cols: int = 3) -> tuple[int, float]:
     cnt = n if n is not None else 12
@@ -35,16 +34,10 @@ def contact_sheet(mp4_path: str | os.PathLike, out_path: str | os.PathLike, time
         vs = c.streams.video[0]; dur = float(c.duration / av.time_base) if c.duration else float(vs.duration * vs.time_base)
         ts = list(times) if times is not None else [dur * (k + 0.5) / cnt for k in range(cnt)]
         if bad := sorted(t for t in ts if not (0.0 <= t < dur)): raise ValueError(f"video is {dur:.1f}s; times outside: {bad}")
-        tw, th = (360, 640) if vs.height > vs.width else (640, 360); cv_s = np.full((((len(ts) + cols - 1) // cols) * th, cols * tw, 3), 255, dtype=np.uint8)
-        for k, t in enumerate(ts):
-            c.seek(int(t * av.time_base), backward=True); bgr = None
-            for fr in c.decode(vs):
-                bgr = fr.to_ndarray(format="bgr24")
-                if fr.pts is None or float(fr.pts * vs.time_base) >= t - 0.05: break
-            if bgr is not None:
-                th_im = cv2.resize(bgr, (tw, th), interpolation=cv2.INTER_AREA); cv2.rectangle(th_im, (6, 6), (72, 36), (255, 255, 255), -1); cv2.putText(th_im, f"{t:.0f}s", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 220), 2, cv2.LINE_AA)
-                r, col = divmod(k, cols); cv_s[r * th:(r + 1) * th, col * tw:(col + 1) * tw] = th_im
-    imwrite_utf8(out_path, cv_s, [cv2.IMWRITE_JPEG_QUALITY, 88]); return len(ts), dur
+        tw, th = (360, 640) if vs.height > vs.width else (640, 360); tiles = []
+        for fr in c.decode(vs):  # 顺序解码一次取齐各目标帧：可变帧率成片按时间 seek 会落到错误的帧
+            if len(tiles) < len(ts) and (fr.pts is None or float(fr.pts * vs.time_base) >= ts[len(tiles)] - 0.05): tiles.append(cv2.resize(fr.to_ndarray(format="bgr24"), (tw, th), interpolation=cv2.INTER_AREA))
+    imwrite_utf8(out_path, tile_sheet(tiles, [f"{t:.0f}s" for t in ts], cols), [cv2.IMWRITE_JPEG_QUALITY, 88]); return len(ts), dur
 
 def verify_voice(lines: list[tuple[str, str]], media_path: str | os.PathLike, model: str = "small", min_ratio: float = 0.75, prompt: str = "以下是普通话讲解，使用简体中文。", clips_dir: str | os.PathLike | None = None) -> tuple[str, list[dict]]:
     os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com"); from faster_whisper import WhisperModel; from pypinyin import Style, lazy_pinyin
