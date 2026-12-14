@@ -485,7 +485,7 @@ class BugProperties(unittest.TestCase):
         for tx, ty in ((300, 470), (330, 470), (360, 470), (400, 460), (470, 440)):
             g = geom_edge({"x": 300, "y": 200, "sub": "君主与臣使"}, {"x": tx, "y": ty}, R=48.0)
             ox, oy = g["s"][0] - 300, g["s"][1] - 200
-            self.assertTrue(oy >= 82 or abs(ox) >= 67, f"边起点 ({ox:.0f},{oy:.1f}) 穿过节点副标文字")
+            self.assertTrue(oy >= 88 or abs(ox) >= 67, f"边起点 ({ox:.0f},{oy:.1f}) 穿过或紧贴节点副标文字")
 
 
 if __name__ == "__main__":

@@ -59,7 +59,7 @@ def geom_edge(a: dict, b: dict, R: float = 48.0, curve: float = 0.0, head: float
     dx, dy = float(b["x"]) - float(a["x"]), float(b["y"]) - float(a["y"]); dist = math.hypot(dx, dy)
     if dist < 1e-6: p = (float(a["x"]), float(a["y"])); return {"s": p, "c": p, "e": p, "m": p, "degenerate": True}
     ux, uy = dx / dist, dy / dist
-    g0 = ((R + 34.0) / uy if (a.get("sub") and uy > 0.65) else R + 10.0)  # 带副标的节点向下方出边：起点纵向锚定在副标下沿以下 6 个单位（沿边方向换算距离）
+    g0 = ((R + 40.0) / uy if (a.get("sub") and uy > 0.65) else R + 10.0)  # 带副标的节点向下方出边：起点纵向锚定在副标下沿以下 12 个单位（约 16px，沿边方向换算距离）
     g1 = R + head + (24.0 if (b.get("sub") and uy < -0.65) else 0.0)
     if g0 + g1 >= dist * 0.92: k = (dist * 0.85) / max(g0 + g1, 1e-6); g0, g1 = g0 * k, g1 * k
     sx, sy, ex, ey = a["x"] + ux * g0, a["y"] + uy * g0, b["x"] - ux * g1, b["y"] - uy * g1; cx, cy = (sx + ex) / 2 - uy * curve, (sy + ey) / 2 + ux * curve
