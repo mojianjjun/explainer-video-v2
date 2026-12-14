@@ -364,7 +364,7 @@ class DeckRenderer:
             return cv2.resize(y0[:rh], (self.W, self.H), interpolation=cv2.INTER_LINEAR), cv2.resize(y0[rh:rh + rh // 4].reshape(rh // 2, rw // 2), (self.W // 2, self.H // 2), interpolation=cv2.INTER_LINEAR), cv2.resize(y0[rh + rh // 4:].reshape(rh // 2, rw // 2), (self.W // 2, self.H // 2), interpolation=cv2.INTER_LINEAR)
         def build_st(it):
             (si, bi), (cap, kw) = it; is_l = stills_dir is not None and bi == last_b[si]; rgb_n, boxes = self.render_state_image(si, bi, cap, kw, as_rgb=True, native=True, scale_ov=self.S if fast else 1.5)  # 极速档静帧 720p 预览，质感档 1080p
-            return (si, bi), to_yuv_full(rgb_n), (cv2.cvtColor(cv2.resize(rgb_n, (tw_s, th_s), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR) if sheet_path else None), (rgb_n if is_l else None), (layout_overlaps(boxes) if is_l else [])
+            return (si, bi), to_yuv_full(rgb_n), (cv2.cvtColor(cv2.resize(rgb_n, (tw_s, th_s), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR) if sheet_path else None), (rgb_n if is_l else None), (layout_overlaps(boxes) if is_l else []), next((b[3] for b in boxes if b[4].startswith("h2 ")), geo["pad"][1] + 60)
         def draw_anim_patch(ci: int, dt: float, t_s: float):
             c = cues[ci]; si, bi = c["scene"], c["beat"]; sc = self.story["scenes"][si]; gs = float((sc.get("d") or {}).get("stagger", 0.25))
             ep, nsm = {e: ease_out_quad((dt - j * gs) / 0.55) for j, e in enumerate(new_e[ci])}, {n: 1.0 + 0.08 * (1.0 - ease_out_quad((dt - j * gs) / 0.45)) for j, n in enumerate(new_n[ci])}
@@ -374,9 +374,9 @@ class DeckRenderer:
         bg = ThreadPoolExecutor(max_workers=max(2, workers)); cov_f = bg.submit(self.render_cover, cover_path) if cover_path else None
         car_f = bg.submit(lambda: (self.render_stills(carousel_dir, True, watermark, hi_res=self.S > 1.0), [p.replace(carousel_dir / f"{i:02d}.png") for i, p in enumerate(sorted(carousel_dir.glob("scene-*.png")), 1)])) if carousel_dir else None
         st_futs, dia_cues = [bg.submit(build_st, it) for it in uniq_st.items()], {ci for ci, c in enumerate(cues) if (new_e[ci] or new_n[ci]) and self.story["scenes"][c["scene"]].get("kind") == "diagram"}
-        state_yuv, state_thumb, stills_warns, wr_f = {}, {}, [], []
+        state_yuv, state_thumb, state_tb, stills_warns, wr_f = {}, {}, {}, [], []
         for f_s in st_futs:
-            (si, bi), yuv, th, srgb, sws = f_s.result(); state_yuv[(si, bi)] = yuv
+            (si, bi), yuv, th, srgb, sws, tb = f_s.result(); state_yuv[(si, bi)] = yuv; state_tb[(si, bi)] = tb
             if th is not None: state_thumb[(si, bi)] = th
             if srgb is not None: stills_dir.mkdir(parents=True, exist_ok=True); stills_warns += [f"scene {si + 1}: {w}" for w in sws]; wr_f.append(bg.submit(imwrite_utf8, stills_dir / f"scene-{si + 1:02d}.png", srgb, None, True))
         ct, pts_list, f, ci, (anim_step, hold_step), anim_win = [c["t"] for c in cues], [], 0, 0, ((6, 20) if fast else (2, 6)), (0.35 if fast else 0.60)
@@ -391,7 +391,7 @@ class DeckRenderer:
             pts_list.append((n_total - 1, ci, t_l - ct[ci]))
         patch_f = {(c_i, p_i): bg.submit(draw_anim_patch, c_i, dt, p_i / fps) for p_i, c_i, dt in pts_list if dt < anim_win and c_i in dia_cues}  # 动画补丁与编码并行预绘
         tx0, ty0, ty1, cx0, cy0, cx1 = int(geo["pad"][0] * 1.5) & ~1, int(geo["pad"][1] * 1.5) & ~1, int((geo["pad"][1] + 130) * 1.5) & ~1, int(geo["col"][0] * 1.5) & ~1, int(geo["col"][1] * 1.5) & ~1, min(self.W, int((geo["col"][0] + geo["col"][2]) * 1.5) & ~1)
-        cy1, paper_y, vbuf, grays, lkey, p1, p2 = min(self.H - int(110 * 1.5), int((geo["col"][1] + 440) * 1.5)) & ~1, int(round(0.299 * self.rgb["paper"][0] + 0.587 * self.rgb["paper"][1] + 0.114 * self.rgb["paper"][2])), io.BytesIO(), [], None, None, None
+        cy1, vbuf, grays, lkey, p1, p2 = min(self.H - int(110 * 1.5), int((geo["col"][1] + 440) * 1.5)) & ~1, io.BytesIO(), [], None, None, None
         with av.open(vbuf, mode="w", format="matroska") as vc:
             vs = vc.add_stream("libx264", rate=fps); vs.width, vs.height, vs.pix_fmt, vs.time_base = self.W, self.H, "yuv420p", Fraction(1, fps)
             vs.options = {"preset": "ultrafast", "crf": "20", "threads": str(workers), "rc-lookahead": "0", "sync-lookahead": "0", "aq-mode": "0", "scenecut": "0", "x264-params": "cabac=0:ref=1:deblock=0,0:analyse=none:me=dia:subme=0:trellis=0"}
@@ -404,9 +404,9 @@ class DeckRenderer:
                     yp[:, :self.W], up[:, :self.W // 2], vp[:, :self.W // 2] = sy, su, sv
                     if need_dia: pa = patch_f[(c_i, p_i)].result(); yp[by0:by1, bx0:bx1], up[by0 // 2:by0 // 2 + ph_p // 2, bx0 // 2:bx0 // 2 + pw_p // 2], vp[by0 // 2:by0 // 2 + ph_p // 2, bx0 // 2:bx0 // 2 + pw_p // 2] = pa
                     if slide_dy > 0:
-                        rx0, ry0, rx1, ry1 = (tx0, ty0, self.W - tx0, ty1) if bi == 0 else (cx0, cy0, cx1, cy1)
+                        rx0, ry0, rx1, ry1 = (tx0, ty0, self.W, min(ty1, (int(state_tb[(si, bi)] * 1.5) + 28) & ~1)) if bi == 0 else (cx0, cy0, cx1, cy1)  # 标题带下沿留 28px：行高框以下仍有字形下沿，收太紧会切字
                         if ry1 - ry0 > slide_dy + 4:
-                            yp[ry0 + slide_dy:ry1, rx0:rx1] = sy[ry0:ry1 - slide_dy, rx0:rx1]; yp[ry0:ry0 + slide_dy, rx0:rx1] = paper_y
+                            yp[ry0 + slide_dy:ry1, rx0:rx1] = sy[ry0:ry1 - slide_dy, rx0:rx1]; yp[ry0:ry0 + slide_dy, rx0:rx1] = sy[1, 1]  # 露出条直接取本状态图左上角纸色的 Y（与 OpenCV I420 转换严格同值）
                             up[(ry0 + slide_dy) // 2:ry1 // 2, rx0 // 2:rx1 // 2] = su[ry0 // 2:(ry1 - slide_dy) // 2, rx0 // 2:rx1 // 2]
                             vp[(ry0 + slide_dy) // 2:ry1 // 2, rx0 // 2:rx1 // 2] = sv[ry0 // 2:(ry1 - slide_dy) // 2, rx0 // 2:rx1 // 2]
                     lkey = p1 = p2 = None
